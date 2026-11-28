@@ -7,14 +7,16 @@ A package for Multi-Objective Optimization using descent methods.
 - [`CondG`]: Conditional Gradient Method.
 - [`ProxGrad`]: Proximal Gradient Method.
 - [`PDFPM`]: Partially Derivative-Free Proximal Method.
+- [`SteepestDescent`]: Multiobjective steepest descent method.
 
 # Configuration
 Each solver has a corresponding options constructor:
 - [`CondG_options`]
 - [`ProxGrad_options`]
 - [`PDFPM_options`]
+- [`SteepestDescent_options`]
 
-`CondG` and `ProxGrad` take their line search from MultiObjectiveLineSearches;
+`CondG`, `ProxGrad` and `SteepestDescent` take their line search from MultiObjectiveLineSearches;
 `BackTracking` and `InitialStatic` are reexported.
 """
 module MOSolvers
@@ -44,11 +46,13 @@ module MOSolvers
     include("solvers/condg.jl")
     include("solvers/proxgrad.jl")
     include("solvers/pdfpm.jl")
+    include("solvers/steepest_descent.jl")
 
     include("internals/display.jl")
 
     # Export solvers
     export CondG, CondG_options, ProxGrad, ProxGrad_options, PDFPM, PDFPM_options
+    export SteepestDescent, SteepestDescent_options
     export converged
 
     # Reexport the line-search configuration used by CondG and ProxGrad

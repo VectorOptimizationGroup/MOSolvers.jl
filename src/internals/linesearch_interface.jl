@@ -35,3 +35,29 @@ function perform_linesearch!(ls, x, JF, d, theta, Fx, slopes)
     mul!(slopes, JF, d)
     return MultiObjectiveLineSearches.perform_linesearch!(ls, x, d, Fx; slopes, factor=-abs(theta))
 end
+
+"""
+    check_steepest_descent_linesearch(linesearch, options)
+
+Reject, before any evaluation, a line search that SteepestDescent cannot use: not a
+`BackTracking`, or whose `[minstep, maxstep]` does not contain 1 and, when
+`options.initial_step === :bb`, the interval `[bb_min, bb_max]` of the Barzilai–Borwein step.
+"""
+function check_steepest_descent_linesearch(linesearch::BackTracking, options)
+    lo, hi = linesearch.minstep, linesearch.maxstep
+    lo <= 1 <= hi || throw(ArgumentError("The `[minstep, maxstep]` of `linesearch` must contain 1."))
+    options.initial_step === :bb && !(lo <= options.bb_min && options.bb_max <= hi) &&
+        throw(ArgumentError("The `[minstep, maxstep]` of `linesearch` must contain `[bb_min, bb_max]`."))
+    return nothing
+end
+
+check_steepest_descent_linesearch(linesearch, options) =
+    throw(ArgumentError("Unsupported line-search specification of type $(typeof(linesearch))."))
+
+"""
+    configure_steepest_descent_linesearch(linesearch, F!, ::Type{T}, n, m)
+
+Prepare a `linesearch` accepted by `check_steepest_descent_linesearch` in the element type `T`.
+"""
+configure_steepest_descent_linesearch(linesearch, F!, ::Type{T}, n::Integer, m::Integer) where {T<:AbstractFloat} =
+    MultiObjectiveLineSearches.configure_linesearch(linesearch, F!, zeros(T, n), zeros(T, m))

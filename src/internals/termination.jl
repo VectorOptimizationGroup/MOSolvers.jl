@@ -10,8 +10,8 @@ Return whether a solver's stopping criterion was satisfied. This is derived
 from `result.status`, not stored independently, and does not certify a global
 optimum or equate the model measures of different algorithms.
 
-Convergence statuses are CondG/ProxGrad's `:optimality_tolerance`, meaning
-`|θ| < opt_tol` (including initial convergence and the explicit exit at `θ = 0`),
+Convergence statuses are CondG/ProxGrad/SteepestDescent's `:optimality_tolerance`, meaning
+`|θ| < opt_tol` (including initial convergence and the explicit exit at `θ = 0` or `d = 0`),
 and PDFPM's `:proximal_step_tolerance`, meaning
 `sigma * norm(p - x) < epsilon / (3(1 + maxⱼ tr(Bⱼ)))`; there `abs_theta` is `NaN`
 because it was not recomputed at the returned point.

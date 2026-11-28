@@ -173,6 +173,27 @@ function _solver_header_pairs(options::ProxGradParams)
     ]
 end
 
+function _global_header_pairs(options::SteepestDescentParams, n::Int, m::Int)
+    pairs = Pair{String,String}[
+        "Variables (n)" => string(n),
+        "Objectives (m)" => string(m),
+        "Max Iterations" => string(options.max_iter),
+    ]
+    isfinite(options.max_time) && push!(pairs, "Max Time (s)" => @sprintf("%.2e", options.max_time))
+    return pairs
+end
+
+function _solver_header_pairs(options::SteepestDescentParams)
+    pairs = Pair{String,String}[
+        "Optimality Tol" => @sprintf("%.2e", options.opt_tol),
+        "Store Level" => string(options.store_level),
+        "Stationarity Norm" => string(options.stationarity_norm),
+        "Initial Step" => string(options.initial_step),
+        "Memory (M)" => string(options.memory),
+    ]
+    return pairs
+end
+
 """
     print_optimizer_header(optimizer_name::String, options, n::Int, m::Int)
 
