@@ -21,8 +21,8 @@ function store_level_bk1(solver, opts, store_level)
     options = opts(; verbose=0, max_iter=5, store_level)
     bounds = (; lb=fill(-500.0, 2), ub=fill(10000.0, 2))
     x0 = [-140.0, 6850.0]
-    solver === PDFPM && return PDFPM(evalf, A, 0.0, x0, options; evalJf, bounds...)
-    return solver(evalf, evalJf, A, 0.0, x0, options; bounds...)
+    solver === PDFPM && return PDFPM(evalf, x0, options; evalJf, h=RobustTerm(A, 0.0), bounds...)
+    return solver(evalf, evalJf, x0, options; h=RobustTerm(A, 0.0), bounds...)
 end
 
 @testset "store_level: option validation" begin

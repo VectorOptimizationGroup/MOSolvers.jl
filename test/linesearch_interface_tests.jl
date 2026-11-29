@@ -31,8 +31,8 @@ using Test
     calls = Ref(0)
     evalf(x) = (calls[] += 1; [x[1]^2 / 2])
     evalJf(x) = (calls[] += 1; reshape([x[1]], 1, 1))
-    problem = (evalf, evalJf, [ones(1, 1)], 0.0, [2.0])
-    bounds = (; lb=[-3.0], ub=[3.0])
+    problem = (evalf, evalJf, [2.0])
+    bounds = (; h=RobustTerm([ones(1, 1)], 0.0), lb=[-3.0], ub=[3.0])
     bad = BackTracking(maxstep=2)
     @test_throws ArgumentError CondG(problem..., CondG_options(verbose=0); bounds..., linesearch=bad)
     @test_throws ArgumentError ProxGrad(problem..., ProxGrad_options(verbose=0); bounds..., linesearch=bad)
@@ -90,8 +90,8 @@ end
     A = [Matrix{Float32}(I, 2, 2) for _ in 1:2]
     x0, bounds = Float32[1000, 2000], (; lb=fill(-500f0, 2), ub=fill(10000f0, 2))
     kw = (; verbose=0, max_iter=50, opt_tol=1e-6)
-    for result in (CondG(evalf, evalJf, A, 0.0, x0, CondG_options(; kw...); bounds...),
-                   ProxGrad(evalf, evalJf, A, 0.0, x0, ProxGrad_options(; kw...); bounds...))
+    for result in (CondG(evalf, evalJf, x0, CondG_options(; kw...); h=RobustTerm(A, 0.0), bounds...),
+                   ProxGrad(evalf, evalJf, x0, ProxGrad_options(; kw...); h=RobustTerm(A, 0.0), bounds...))
         @test converged(result)
         @test eltype(result.x) === Float32 && eltype(result.Fval) === Float32
         @test all(isfinite, result.Fval)

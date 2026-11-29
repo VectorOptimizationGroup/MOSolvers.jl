@@ -53,9 +53,9 @@ end
     evalJf(x) = [2x[1] 2x[2]; 2(x[1] - 5.0) 2(x[2] - 5.0)]
     A = [[1.0 0.2; 0.1 1.0], [0.9 0.3; 0.2 1.1]]
     for delta in (0.0, 0.1)
-        r = PDFPM(evalf, A, delta, [7.0, -3.0],
+        r = PDFPM(evalf, [7.0, -3.0],
                   PDFPM_options(verbose=0, max_iter=50, epsilon=1e-4, store_level=:low, curvature=:zero);
-                  evalJf, lb=fill(-10.0, 2), ub=fill(10.0, 2))
+                  evalJf, h=RobustTerm(A, delta), lb=fill(-10.0, 2), ub=fill(10.0, 2))
         @test r.iter >= 1 && all(iszero, r.max_tr_B_trace[2:end])
         @test r.max_tr_B == 0.0 && r.step_threshold == 1e-4 / 3
     end
@@ -68,12 +68,12 @@ end
         A = [Matrix(1.0I, n, n) .+ (0.1 * j / n^2) .* reshape(1.0:n^2, n, n) for j in 1:m]
         x = collect(range(-1.0, 1.0; length=n))
         J = reshape(collect(range(-2.0, 3.0; length=m * n)), m, n)
-        P = robust_subproblem_params(A, delta, fill(-10.0, n), fill(10.0, n))
+        P = (RobustTerm(A, delta), fill(-10.0, n), fill(10.0, n))
         h = zeros(m)
-        @test first(evalh!(h, x, P))
-        zero_B = MOSolvers.subproblem_pdfpm(x, J, h, P; sigma, B=[zeros(n, n) for _ in 1:m], tol=1e-10)
-        prox = MOSolvers.subproblem_proxgrad(x, J, h, P; sigma, tol=1e-10)
-        identity_B = MOSolvers.subproblem_pdfpm(x, J, h, P; sigma, B=nothing, tol=1e-10)
+        @test first(term_value!(h, P[1], x))
+        zero_B = MOSolvers.subproblem_pdfpm(x, J, h, P...; sigma, B=[zeros(n, n) for _ in 1:m], tol=1e-10)
+        prox = MOSolvers.subproblem_proxgrad(x, J, h, P...; sigma, tol=1e-10)
+        identity_B = MOSolvers.subproblem_pdfpm(x, J, h, P...; sigma, B=nothing, tol=1e-10)
         @test zero_B[3] && prox[3]
         @test isequal(zero_B[1], prox[1]) && isequal(zero_B[2], prox[2])
         @test zero_B[2] != identity_B[2]

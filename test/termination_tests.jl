@@ -167,11 +167,11 @@ end
             kwargs = (; verbose, max_iter=0)
             bounds = (; lb=[-3.0], ub=[3.0])
             if method == :condg
-                CondG(evalf, evalJf, A, 0.0, x0, CondG_options(; kwargs..., opt_tol=1e-6); bounds...)
+                CondG(evalf, evalJf, x0, CondG_options(; kwargs..., opt_tol=1e-6); h=RobustTerm(A, 0.0), bounds...)
             elseif method == :proxgrad
-                ProxGrad(evalf, evalJf, A, 0.0, x0, ProxGrad_options(; kwargs..., opt_tol=1e-6); bounds...)
+                ProxGrad(evalf, evalJf, x0, ProxGrad_options(; kwargs..., opt_tol=1e-6); h=RobustTerm(A, 0.0), bounds...)
             else
-                PDFPM(evalf, A, 0.0, x0, PDFPM_options(; kwargs...); evalJf, bounds...)
+                PDFPM(evalf, x0, PDFPM_options(; kwargs...); evalJf, h=RobustTerm(A, 0.0), bounds...)
             end
         end
         # With max_iter = 0, PDFPM never reaches Step 3.
@@ -342,25 +342,25 @@ end
         # A singular A is rejected at construction.
         A = [zeros(1, 1)]
         @test_throws ArgumentError if method === :condg
-            CondG(evalf, evalJf, A, 1.0, [2.0], CondG_options(verbose=0))
+            CondG(evalf, evalJf, [2.0], CondG_options(verbose=0); h=RobustTerm(A, 1.0))
         elseif method === :proxgrad
-            ProxGrad(evalf, evalJf, A, 1.0, [2.0], ProxGrad_options(verbose=0))
+            ProxGrad(evalf, evalJf, [2.0], ProxGrad_options(verbose=0); h=RobustTerm(A, 1.0))
         else
-            PDFPM(evalf, A, 1.0, [2.0], PDFPM_options(verbose=0); evalJf)
+            PDFPM(evalf, [2.0], PDFPM_options(verbose=0); evalJf, h=RobustTerm(A, 1.0))
         end
     end
 
     # The unbounded CondG subproblem must not become an outer infeasibility claim.
-    result = CondG(evalf, evalJf, [ones(1, 1)], 0.0, [2.0], CondG_options(verbose=0))
+    result = CondG(evalf, evalJf, [2.0], CondG_options(verbose=0); h=RobustTerm([ones(1, 1)], 0.0))
     @test result.status === :subproblem_failure
     @test occursin("The subproblem of CondG failed:", result.message)
     @test !converged(result)
 
     for T in (Float32, Float64), x0 in (T[0], T[2])
-        result = PDFPM(evalf, [ones(T, 1, 1)], zero(T), x0,
+        result = PDFPM(evalf, x0,
                        PDFPM_options(verbose=0, max_iter=0,
                                      epsilon=0.1, lambda_factor=1.0, lambda_min=1e-4);
-                       lb=T[-3], ub=T[3])
+                       h=RobustTerm([ones(T, 1, 1)], zero(T)), lb=T[-3], ub=T[3])
         @test result.status === :max_iter
         @test !converged(result)
         @test result.n_f_evals >= 3 && result.n_Jf_evals == 1
@@ -391,29 +391,29 @@ end
     c, delta = [0.05, -0.03], 0.1
     n, A = 2, [[1.0 0.0; 0.0 1.0]]
     bounds = (fill(-1.0, n), fill(1.0, n))
-    params = robust_subproblem_params(A, delta, bounds...)
+    params = (RobustTerm(A, delta), bounds...)
     x, Jf, h = zeros(n), permutedims(c), zeros(1)
-    @test evalh!(h, x, params)[1] && h == [0.0]
+    @test term_value!(h, params[1], x)[1] && h == [0.0]
     omitted = -sum(abs2, c) / 2
-    theta, p, ok, _ = MOSolvers.subproblem_pdfpm(x, Jf, h, params; B=[zeros(n, n)])
+    theta, p, ok, _ = MOSolvers.subproblem_pdfpm(x, Jf, h, params...; B=[zeros(n, n)])
     @test ok && abs(theta) <= 1e-7 && abs(theta) < abs(omitted) / 100 && norm(p) <= 1e-3
-    theta, p, ok, _ = MOSolvers.subproblem_proxgrad(x, Jf, h, params)
+    theta, p, ok, _ = MOSolvers.subproblem_proxgrad(x, Jf, h, params...)
     @test ok && abs(theta) <= 1e-7 && abs(theta) < abs(omitted) / 100 && norm(p) <= 1e-3
-    theta, _, ok, _ = MOSolvers.subproblem_condg(x, Jf, h, params)
+    theta, _, ok, _ = MOSolvers.subproblem_condg(x, Jf, h, params...)
     @test ok && abs(theta) <= 1e-7
 
     # Mixed objectives: a zero h_j at x with b_j ≠ 0 stays in the model.
     A2 = [[1.0 0.0; 0.0 1.0], [1.0 0.0; 0.0 1.0]]
-    params2 = robust_subproblem_params(A2, delta, bounds...)
+    params2 = (RobustTerm(A2, delta), bounds...)
     J2 = [c'; c']
-    theta, _, ok, _ = MOSolvers.subproblem_proxgrad(x, J2, zeros(2), params2)
+    theta, _, ok, _ = MOSolvers.subproblem_proxgrad(x, J2, zeros(2), params2...)
     @test ok && abs(theta) <= 1e-7
 
     # delta = 0: the model has no h, and the omission is exact.
-    params0 = robust_subproblem_params(A, 0.0, bounds...)
-    theta, p, ok, _ = MOSolvers.subproblem_proxgrad(x, Jf, h, params0)
+    params0 = (RobustTerm(A, 0.0), bounds...)
+    theta, p, ok, _ = MOSolvers.subproblem_proxgrad(x, Jf, h, params0...)
     @test ok && isapprox(theta, omitted; atol=1e-6)
     @test p ≈ -c atol = 1e-5
-    theta, p, ok, _ = MOSolvers.subproblem_condg(x, Jf, h, params0)
+    theta, p, ok, _ = MOSolvers.subproblem_condg(x, Jf, h, params0...)
     @test ok && isapprox(theta, -sum(abs, c); atol=1e-6) && all(abs.(p) .≈ 1.0)
 end

@@ -74,7 +74,7 @@ end
               STEP_FIELDS..., :n_sigma_doublings)
     for delta in (0.0, 0.1)
         runs = map((:none, :medium)) do store_level
-            PDFPM(evalf, A, delta, x0, PDFPM_options(; verbose=0, max_iter=50, epsilon=1e-4, store_level); evalJf, bounds...)
+            PDFPM(evalf, x0, PDFPM_options(; verbose=0, max_iter=50, epsilon=1e-4, store_level); evalJf, h=RobustTerm(A, delta), bounds...)
         end
         @test all(isequal(getfield(runs[1], f), getfield(runs[2], f)) for f in fields)
         r = runs[1]
@@ -86,7 +86,7 @@ end
         @test r.max_tr_B == runs[2].max_tr_B_trace[end]
     end
     for (solver, opts) in ((CondG, CondG_options), (ProxGrad, ProxGrad_options))
-        r = solver(evalf, evalJf, A, 0.1, x0, opts(verbose=0, max_iter=5); bounds...)
+        r = solver(evalf, evalJf, x0, opts(verbose=0, max_iter=5); h=RobustTerm(A, 0.1), bounds...)
         @test all(f -> isnan(getfield(r, f)), STEP_FIELDS) && r.n_sigma_doublings == 0
     end
 end
@@ -97,9 +97,9 @@ end
     A = [[1.0 0.2; 0.1 1.0], [0.9 0.3; 0.2 1.1]]
     bounds = (; lb=fill(-10.0, 2), ub=fill(10.0, 2))
     x0 = [7.0, -3.0]
-    cases = ((CondG_options, MOSolvers._convert_condg_options, o -> CondG(evalf, evalJf, A, 0.1, x0, o; bounds...)),
-             (ProxGrad_options, MOSolvers._convert_proxgrad_options, o -> ProxGrad(evalf, evalJf, A, 0.1, x0, o; bounds...)),
-             (PDFPM_options, MOSolvers._convert_pdfpm_options, o -> PDFPM(evalf, A, 0.1, x0, o; evalJf, bounds...)))
+    cases = ((CondG_options, MOSolvers._convert_condg_options, o -> CondG(evalf, evalJf, x0, o; h=RobustTerm(A, 0.1), bounds...)),
+             (ProxGrad_options, MOSolvers._convert_proxgrad_options, o -> ProxGrad(evalf, evalJf, x0, o; h=RobustTerm(A, 0.1), bounds...)),
+             (PDFPM_options, MOSolvers._convert_pdfpm_options, o -> PDFPM(evalf, x0, o; evalJf, h=RobustTerm(A, 0.1), bounds...)))
     for (opts, convert_options, solve) in cases
         @test convert_options(Float64, opts()).subproblem_tol == sqrt(eps(Float64))
         @test convert_options(Float32, opts()).subproblem_tol == sqrt(eps(Float32))

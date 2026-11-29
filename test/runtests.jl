@@ -1,7 +1,7 @@
 using Test
 
 include("bk_tests.jl")
-include("evalh_closed_form_tests.jl")
+include("convex_term_tests.jl")
 include("termination_tests.jl")
 include("pdfpm_step_tolerance_tests.jl")
 include("pdfpm_trace_tests.jl")

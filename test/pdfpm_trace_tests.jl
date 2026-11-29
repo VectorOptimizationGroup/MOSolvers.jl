@@ -76,7 +76,7 @@ end
     for jac in ((; evalJf), (;))
         runs = map((:medium, :none)) do store_level
             options = PDFPM_options(; verbose=0, max_iter=50, epsilon=1e-4, store_level)
-            PDFPM(evalf, A, 0.0, [-140.0, 6850.0], options; jac..., bounds...)
+            PDFPM(evalf, [-140.0, 6850.0], options; jac..., h=RobustTerm(A, 0.0), bounds...)
         end
         traced, plain = runs
         @test traced.iter >= 1
@@ -99,8 +99,8 @@ end
     A = [Matrix{Float64}(I, 2, 2) for _ in 1:2]
     bounds = (; lb=fill(-500.0, 2), ub=fill(10000.0, 2))
     for (solver, opts) in ((CondG, CondG_options), (ProxGrad, ProxGrad_options))
-        result = solver(evalf, evalJf, A, 0.0, [-140.0, 6850.0],
-                        opts(verbose=0, max_iter=5, store_level=:medium); bounds...)
+        result = solver(evalf, evalJf, [-140.0, 6850.0],
+                        opts(verbose=0, max_iter=5, store_level=:medium); h=RobustTerm(A, 0.0), bounds...)
         @test !isempty(result.x_trace) && !isempty(result.abs_theta_trace)
         @test isempty(result.sigma_trace) && isempty(result.max_tr_B_trace)
     end

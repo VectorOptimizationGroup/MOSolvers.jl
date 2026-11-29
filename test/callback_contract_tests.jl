@@ -12,10 +12,11 @@ const CB_X0 = [7.0, -3.0]
 
 function cb_solve(method, delta, callback; max_iter=8, opt_tol=0.0)
     kw = (; verbose=0, max_iter, store_level=:medium)
-    method === :pdfpm && return PDFPM(cb_f, CB_A, delta, CB_X0, PDFPM_options(; kw..., epsilon=1e-4);
-                                      evalJf=cb_J, CB_BOUNDS..., callback)
+    h = RobustTerm(CB_A, delta)
+    method === :pdfpm && return PDFPM(cb_f, CB_X0, PDFPM_options(; kw..., epsilon=1e-4);
+                                      evalJf=cb_J, h, CB_BOUNDS..., callback)
     solver, opts = method === :proxgrad ? (ProxGrad, ProxGrad_options) : (CondG, CondG_options)
-    return solver(cb_f, cb_J, CB_A, delta, CB_X0, opts(; kw..., opt_tol); CB_BOUNDS..., callback)
+    return solver(cb_f, cb_J, CB_X0, opts(; kw..., opt_tol); h, CB_BOUNDS..., callback)
 end
 
 # Trace index of iteration k: ProxGrad records its initial x and Fval twice.

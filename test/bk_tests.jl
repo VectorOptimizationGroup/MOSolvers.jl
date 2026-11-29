@@ -5,7 +5,7 @@ using Test
 
 const ZERO_DELTA = 0.0
 
-identity_data(n::Int, m::Int) = ([Matrix{Float64}(I, n, n) for _ in 1:m], ZERO_DELTA)
+identity_term(n::Int, m::Int) = RobustTerm([Matrix{Float64}(I, n, n) for _ in 1:m], ZERO_DELTA)
 
 const _BK_RNG = MersenneTwister(7)
 
@@ -32,10 +32,10 @@ end
 
 @testset "BK1 with CondG" begin
     prob = bk1_problem()
-    A, delta = identity_data(length(prob.x0), length(prob.evalf(prob.x0)))
+    h = identity_term(length(prob.x0), length(prob.evalf(prob.x0)))
     opts = CondG_options(verbose=0, max_iter=50, opt_tol=1e-6, max_time=5.0)
 
-    result = CondG(prob.evalf, prob.evalJf, A, delta, copy(prob.x0), opts; lb=prob.lb, ub=prob.ub)
+    result = CondG(prob.evalf, prob.evalJf, copy(prob.x0), opts; h, lb=prob.lb, ub=prob.ub)
 
     @test converged(result)
     @test all(isfinite, result.Fval)
@@ -44,10 +44,10 @@ end
 
 @testset "BK1 with ProxGrad" begin
     prob = bk1_problem()
-    A, delta = identity_data(length(prob.x0), length(prob.evalf(prob.x0)))
+    h = identity_term(length(prob.x0), length(prob.evalf(prob.x0)))
     opts = ProxGrad_options(verbose=0, max_iter=50, opt_tol=1e-6, max_time=5.0, mu=1.0)
 
-    result = ProxGrad(prob.evalf, prob.evalJf, A, delta, copy(prob.x0), opts; lb=prob.lb, ub=prob.ub)
+    result = ProxGrad(prob.evalf, prob.evalJf, copy(prob.x0), opts; h, lb=prob.lb, ub=prob.ub)
 
     @test converged(result)
     @test all(isfinite, result.Fval)
@@ -56,10 +56,10 @@ end
 
 @testset "BK1 with PDFPM" begin
     prob = bk1_problem()
-    A, delta = identity_data(length(prob.x0), length(prob.evalf(prob.x0)))
+    h = identity_term(length(prob.x0), length(prob.evalf(prob.x0)))
     opts = PDFPM_options(verbose=0, max_iter=50, epsilon=1e-2, max_time=5.0, sigma=1.0, alpha=0.1, max_subproblem_iter=200)
 
-    result = PDFPM(prob.evalf, A, delta, copy(prob.x0), opts; evalJf=prob.evalJf, lb=prob.lb, ub=prob.ub)
+    result = PDFPM(prob.evalf, copy(prob.x0), opts; evalJf=prob.evalJf, h, lb=prob.lb, ub=prob.ub)
 
     @test converged(result)
     @test all(isfinite, result.Fval)
