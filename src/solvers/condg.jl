@@ -15,7 +15,6 @@ Base.@kwdef struct CondGOptions
     max_time::Real = 3600.0
     print_interval::Int = 1
     store_level::Symbol = :none
-    max_cond_A::Real = 1e8
     subproblem_tol::Union{Nothing,Real} = nothing
 
     function CondGOptions(
@@ -25,7 +24,6 @@ Base.@kwdef struct CondGOptions
         max_time,
         print_interval,
         store_level,
-        max_cond_A,
         subproblem_tol,
     )
         options = new(
@@ -35,7 +33,6 @@ Base.@kwdef struct CondGOptions
             max_time,
             Int(print_interval),
             store_level,
-            max_cond_A,
             subproblem_tol,
         )
         return _validate_condg_options(options)
@@ -54,7 +51,6 @@ Parameters for the Conditional Gradient (CondG) solver.
 - `max_time::Float64`: Maximum execution time in seconds.
 - `print_interval::Int`: Interval for printing progress (in iterations).
 - `store_level::Symbol`: Traces kept in the result (`:none`, `:low`, `:medium` or `:high`).
-- `max_cond_A::T`: Largest accepted condition number of the matrices `Ãⱼ` when `delta > 0`.
 - `subproblem_tol::T`: Tolerance of the subproblem solver.
 """
 struct CondGParams{T<:AbstractFloat}
@@ -64,7 +60,6 @@ struct CondGParams{T<:AbstractFloat}
     max_time::Float64 # Maximum time in seconds
     print_interval::Int # Print interval
     store_level::Symbol # Trace level
-    max_cond_A::T # Largest accepted condition number of the matrices Ãⱼ
     subproblem_tol::T # Tolerance of the subproblem solver
 end
 
@@ -87,14 +82,13 @@ solver boundary. `max_time` is measured in seconds and stored internally as a
 - `store_level::Symbol = :none`: Traces kept in the result. `:none` keeps none; `:low` keeps
   `Fval_trace`, `abs_theta_trace` and `norm_progress_trace`; `:medium` adds
   `x_trace`; `:high` is currently the same as `:medium`.
-- `max_cond_A::Real = 1e8`: Largest accepted `κ₂(Ãⱼ)` when `delta > 0`; see [`robust_subproblem_params`](@ref).
 - `subproblem_tol::Union{Nothing,Real} = nothing`: Tolerance of the subproblem solver; `nothing` means `sqrt(eps(T))` for the element type `T` of `x0`.
 
 # Returns
 - `CondGOptions`: A public configuration object for the CondG solver.
 """
-function CondG_options(; verbose=1, max_iter=1000, opt_tol=1e-4, max_time=3600.0, print_interval=1, store_level=:none, max_cond_A=1e8, subproblem_tol=nothing)
-    return CondGOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level, max_cond_A, subproblem_tol)
+function CondG_options(; verbose=1, max_iter=1000, opt_tol=1e-4, max_time=3600.0, print_interval=1, store_level=:none, subproblem_tol=nothing)
+    return CondGOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level, subproblem_tol)
 end
 
 function _validate_condg_options(options::CondGOptions)
@@ -103,7 +97,6 @@ function _validate_condg_options(options::CondGOptions)
     options.print_interval > 0 || throw(ArgumentError("`print_interval` must be positive."))
     options.store_level in STORE_LEVELS ||
         throw(ArgumentError("The store level is not supported: $(options.store_level)"))
-    _check_max_cond_A(options.max_cond_A)
     _check_subproblem_tol(options.subproblem_tol)
     return options
 end
@@ -120,32 +113,37 @@ function _convert_condg_options(::Type{T}, options::CondGOptions) where {T<:Abst
         Float64(options.max_time),
         options.print_interval,
         options.store_level,
-        T(options.max_cond_A),
         options.subproblem_tol === nothing ? sqrt(eps(T)) : T(options.subproblem_tol),
     )
 end
 
 """
-    CondG(evalf, evalJf, A, delta, x0, options; lb=nothing, ub=nothing, callback=noop_callback,
-          linesearch=BackTracking())
+    CondG(evalf, evalJf, x0, options=CondG_options(); h=nothing, lb=nothing, ub=nothing,
+          linesearch=BackTracking(), callback=noop_callback)
 
 Solve a composite multi-objective optimization problem using the Conditional Gradient (CondG) method.
 
 The problem is defined as:
-    min_{x ∈ Ω} F(x) = f(x) + h(x)
+    min_{x ∈ Ω} F(x) = f(x) + h(x),   Ω = {x : lb ≤ x ≤ ub}
 
-where f: R^n -> R^m is a smooth vector-valued function, and h: R^n -> R^m is a convex function defined as:
-    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }
+where f: R^n -> R^m is a smooth vector-valued function and h: R^n -> R^m is the convex term given by
+the keyword `h` ([`AbstractConvexTerm`](@ref)): `h = nothing` (default) means h = 0, and
+[`RobustTerm`](@ref)`(A, delta)` gives the robust term
+    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }.
+The number of objectives m is `length(evalf(x0))`; that evaluation is the first one of the run
+(it is counted once in `n_f_evals`).
 
 # Arguments
 - `evalf::Function`: Evaluate the objective function f(x).
 - `evalJf::Function`: Evaluate the Jacobian of the objective function Jf(x).
-- `A::Vector{<:AbstractMatrix}`: A vector of matrices defining the sets Z_j.
-- `delta::Real`: The scaling parameter δ for the sets Z_j.
 - `x0::AbstractVector`: Initial guess.
 - `options::CondGOptions`: Options for the solver (see [`CondG_options`]).
 
 # Keywords
+- `h::Union{Nothing, AbstractConvexTerm} = nothing`: Convex term h; `nothing` means h = 0. Its
+  [`ncomponents`](@ref) must equal `length(evalf(x0))`.
+  CondG solves its subproblem with HiGHS, so the epigraph of the term ([`term_epigraph!`](@ref)) must
+  be polyhedral.
 - `lb`: Lower-bounds vector. If omitted, variables are unbounded below.
 - `ub`: Upper-bounds vector. If omitted, variables are unbounded above.
 - `callback::Function`: Called after a nonconverged outer iteration as `callback(iter, result)`. Return exactly `true` to stop.
@@ -156,9 +154,16 @@ where f: R^n -> R^m is a smooth vector-valued function, and h: R^n -> R^m is a c
 
 # Returns
 - `result::OptimResult`: Optimization result containing solution `x`, objective values `Fval`, and other statistics.
+
+# Throws
+- `ArgumentError`: invalid options, bounds of the wrong length or type, `evalf(x0)` empty, or a term
+  `h` whose number of components differs from `length(evalf(x0))` (or, for a `RobustTerm`, whose
+  matrices are not `n × n`). A `RobustTerm` given in another element type is rebuilt in the element
+  type of `x0` and may throw the errors of its constructor.
 """
-function CondG(evalf::Function, evalJf::Function, A::AbstractVector{<:AbstractMatrix}, delta::Real,
+function CondG(evalf::Function, evalJf::Function,
     x0::AbstractVector{T}, options::CondGOptions=CondG_options();
+    h=nothing,
     lb=nothing,
     ub=nothing,
     callback=noop_callback,
@@ -167,37 +172,11 @@ function CondG(evalf::Function, evalJf::Function, A::AbstractVector{<:AbstractMa
     start_time = time()
     params = _convert_condg_options(T, options)
     x0_vec = Vector{T}(x0)
-    delta_T = T(delta)
-    isfinite(delta_T) && delta_T >= zero(T) || throw(ArgumentError("`delta` must be finite and nonnegative."))
+    # Reject an invalid line search before evaluating f; the run configures it again with m.
+    configure_linesearch(linesearch, (Fy, y) -> nothing, T, length(x0_vec), 1)
 
-    n = length(x0_vec)
-    m = length(A)
-
-    # Validations
-    @assert m > 0 "At least one matrix A must be provided"
-
-    for i in 1:m
-        @assert size(A[i], 1) == n && size(A[i], 2) == n "Matrix A[$i] must be square of size $n×$n"
-    end
-
-    # Process bounds
-    lb_vec = _convert_solver_bounds(T, lb, n, T(-Inf), :lb)
-    ub_vec = _convert_solver_bounds(T, ub, n, T(Inf), :ub)
-
-    # Check if lb <= ub
-    for i in 1:n
-        @assert lb_vec[i] <= ub_vec[i] "Lower bound lb[$i] = $(lb_vec[i]) must be less than or equal to upper bound ub[$i] = $(ub_vec[i])"
-    end
-
-    # Check if x0 is within bounds
-    for i in 1:n
-        if !(lb_vec[i] <= x0_vec[i] <= ub_vec[i])
-            @warn "x0[$i] = $(x0_vec[i]) is out of bounds [$(lb_vec[i]), $(ub_vec[i])]"
-        end
-    end
-
-    # Create the structure internally
-    SubProbParams = robust_subproblem_params(A, delta_T, lb_vec, ub_vec; max_cond_A=params.max_cond_A)
+    # Bounds, F0 = evalf(x0), m = length(F0) and the convex term in the element type T
+    (; m, lb_vec, ub_vec, F0, term) = _prepare_composite_problem(evalf, x0_vec, h, lb, ub)
 
     # Create result structure
     result = OptimResult(x0_vec, fill(T(NaN), m))
@@ -214,37 +193,32 @@ function CondG(evalf::Function, evalJf::Function, A::AbstractVector{<:AbstractMa
         return Jf
     end
 
-    """
-    Create the function
-                    h(x): R^n -> R^m,
-                    h(x) = (h_1(x), ..., h_m(x)),
-    where h_j(x) := max{<x,z> | z ∈ Z_j} and Z_j := {z ∈ R^n | -δ·e ≤ A_j z ≤ δ·e}  for j = 1, ..., m
-    """
-
-    h!(h, x) = evalh!(h, x, SubProbParams)
+    # h(x) = (h_1(x), ..., h_m(x)) of the convex term; h = 0 without one
+    h!(hx, x) = _evaluate_term!(hx, term, x)
 
     function subproblem(x, JF, h, method::Symbol)
         if method == :condg
-            return subproblem_condg(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_condg(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :proxgrad
-            return subproblem_proxgrad(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_proxgrad(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :pdfpm
-            return subproblem_pdfpm(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_pdfpm(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         else
             error("The subproblem method is not supported: $method")
         end
     end
 
-    _CondG_optimize!(result, f!, Jf!, h!, m, subproblem, params, callback; linesearch, total_start_time=start_time)
+    _CondG_optimize!(result, f!, Jf!, h!, m, subproblem, params, callback; linesearch, total_start_time=start_time, F0)
     return result
 end
 
 """
-    _CondG_optimize!(result, f!, Jf!, h!, m, subproblem, options, callback; linesearch)
+    _CondG_optimize!(result, f!, Jf!, h!, m, subproblem, options, callback; linesearch, F0=nothing)
 
-Internal function that implements the CondG algorithm.
+Internal function that implements the CondG algorithm. `F0`, when given, is `f(x0)` and replaces
+the first evaluation of `f!` (see `_initial_f!`).
 """
-function _CondG_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::Function, m::Int, subproblem::Function, options::CondGParams{T}, callback::Function; linesearch, total_start_time=time()) where {T<:AbstractFloat}
+function _CondG_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::Function, m::Int, subproblem::Function, options::CondGParams{T}, callback::Function; linesearch, total_start_time=time(), F0=nothing) where {T<:AbstractFloat}
     result.status = :running
     result.message = "Optimization in progress"
 
@@ -285,7 +259,7 @@ function _CondG_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::
     end
 
     # Compute F and JF
-    f!(Fx, x)
+    _initial_f!(f!, Fx, x, F0, result)
     Jf!(JF, x)
     success, message = h!(h, x)
 

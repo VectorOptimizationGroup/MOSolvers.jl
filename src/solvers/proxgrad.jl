@@ -16,7 +16,6 @@ Base.@kwdef struct ProxGradOptions
     print_interval::Int = 1
     store_level::Symbol = :none
     mu::Real = 1.0
-    max_cond_A::Real = 1e8
     subproblem_tol::Union{Nothing,Real} = nothing
 
     function ProxGradOptions(
@@ -27,7 +26,6 @@ Base.@kwdef struct ProxGradOptions
         print_interval,
         store_level,
         mu,
-        max_cond_A,
         subproblem_tol,
     )
         options = new(
@@ -38,7 +36,6 @@ Base.@kwdef struct ProxGradOptions
             Int(print_interval),
             store_level,
             mu,
-            max_cond_A,
             subproblem_tol,
         )
         return _validate_proxgrad_options(options)
@@ -58,7 +55,6 @@ Parameters for the Proximal Gradient solver.
 - `print_interval::Int`: Interval for printing progress (in iterations).
 - `store_level::Symbol`: Traces kept in the result (`:none`, `:low`, `:medium` or `:high`).
 - `mu::T`: Proximal parameter μ.
-- `max_cond_A::T`: Largest accepted condition number of the matrices `Ãⱼ` when `delta > 0`.
 - `subproblem_tol::T`: Tolerance of the subproblem solver.
 """
 struct ProxGradParams{T<:AbstractFloat}
@@ -69,7 +65,6 @@ struct ProxGradParams{T<:AbstractFloat}
     print_interval::Int # Print interval
     store_level::Symbol # Trace level
     mu::T # Proximal parameter
-    max_cond_A::T # Largest accepted condition number of the matrices Ãⱼ
     subproblem_tol::T # Tolerance of the subproblem solver
 end
 
@@ -93,14 +88,13 @@ internally as a `Float64`.
   `Fval_trace`, `abs_theta_trace` and `norm_progress_trace`; `:medium` adds
   `x_trace`; `:high` is currently the same as `:medium`.
 - `mu::Real = 1.0`: Proximal parameter μ.
-- `max_cond_A::Real = 1e8`: Largest accepted `κ₂(Ãⱼ)` when `delta > 0`; see [`robust_subproblem_params`](@ref).
 - `subproblem_tol::Union{Nothing,Real} = nothing`: Tolerance of the subproblem solver; `nothing` means `sqrt(eps(T))` for the element type `T` of `x0`.
 
 # Returns
 - `ProxGradOptions`: A public configuration object for the ProxGrad solver.
 """
-function ProxGrad_options(; verbose=1, max_iter=1000, opt_tol=1e-4, max_time=3600.0, print_interval=1, store_level=:none, mu=1.0, max_cond_A=1e8, subproblem_tol=nothing)
-    return ProxGradOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level, mu, max_cond_A, subproblem_tol)
+function ProxGrad_options(; verbose=1, max_iter=1000, opt_tol=1e-4, max_time=3600.0, print_interval=1, store_level=:none, mu=1.0, subproblem_tol=nothing)
+    return ProxGradOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level, mu, subproblem_tol)
 end
 
 function _validate_proxgrad_options(options::ProxGradOptions)
@@ -109,7 +103,6 @@ function _validate_proxgrad_options(options::ProxGradOptions)
     options.print_interval > 0 || throw(ArgumentError("`print_interval` must be positive."))
     options.store_level in STORE_LEVELS ||
         throw(ArgumentError("The store level is not supported: $(options.store_level)"))
-    _check_max_cond_A(options.max_cond_A)
     _check_subproblem_tol(options.subproblem_tol)
     return options
 end
@@ -129,32 +122,35 @@ function _convert_proxgrad_options(::Type{T}, options::ProxGradOptions) where {T
         options.print_interval,
         options.store_level,
         mu,
-        T(options.max_cond_A),
         options.subproblem_tol === nothing ? sqrt(eps(T)) : T(options.subproblem_tol),
     )
 end
 
 """
-    ProxGrad(evalf, evalJf, A, delta, x0, options; lb=nothing, ub=nothing, callback=noop_callback,
-             linesearch=BackTracking())
+    ProxGrad(evalf, evalJf, x0, options=ProxGrad_options(); h=nothing, lb=nothing, ub=nothing,
+             linesearch=BackTracking(), callback=noop_callback)
 
 Solve a composite multi-objective optimization problem using the Proximal Gradient method.
 
 The problem is defined as:
-    min_{x ∈ Ω} F(x) = f(x) + h(x)
+    min_{x ∈ Ω} F(x) = f(x) + h(x),   Ω = {x : lb ≤ x ≤ ub}
 
-where f: R^n -> R^m is a smooth vector-valued function, and h: R^n -> R^m is a convex function defined as:
-    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }
+where f: R^n -> R^m is a smooth vector-valued function and h: R^n -> R^m is the convex term given by
+the keyword `h` ([`AbstractConvexTerm`](@ref)): `h = nothing` (default) means h = 0, and
+[`RobustTerm`](@ref)`(A, delta)` gives the robust term
+    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }.
+The number of objectives m is `length(evalf(x0))`; that evaluation is the first one of the run
+(it is counted once in `n_f_evals`).
 
 # Arguments
 - `evalf::Function`: Evaluate the objective function f(x).
 - `evalJf::Function`: Evaluate the Jacobian of the objective function Jf(x).
-- `A::Vector{<:AbstractMatrix}`: A vector of matrices defining the sets Z_j.
-- `delta::Real`: The scaling parameter δ for the sets Z_j.
 - `x0::AbstractVector`: Initial guess.
 - `options::ProxGradOptions`: Options for the solver (see [`ProxGrad_options`]).
 
 # Keywords
+- `h::Union{Nothing, AbstractConvexTerm} = nothing`: Convex term h; `nothing` means h = 0. Its
+  [`ncomponents`](@ref) must equal `length(evalf(x0))`.
 - `lb`: Lower-bounds vector. If omitted, variables are unbounded below.
 - `ub`: Upper-bounds vector. If omitted, variables are unbounded above.
 - `callback::Function`: Called after a nonconverged outer iteration as `callback(iter, result)`. Return exactly `true` to stop.
@@ -165,9 +161,16 @@ where f: R^n -> R^m is a smooth vector-valued function, and h: R^n -> R^m is a c
 
 # Returns
 - `result::OptimResult`: Optimization result containing solution `x`, objective values `Fval`, and other statistics.
+
+# Throws
+- `ArgumentError`: invalid options, bounds of the wrong length or type, `evalf(x0)` empty, or a term
+  `h` whose number of components differs from `length(evalf(x0))` (or, for a `RobustTerm`, whose
+  matrices are not `n × n`). A `RobustTerm` given in another element type is rebuilt in the element
+  type of `x0` and may throw the errors of its constructor.
 """
-function ProxGrad(evalf::Function, evalJf::Function, A::AbstractVector{<:AbstractMatrix}, delta::Real,
+function ProxGrad(evalf::Function, evalJf::Function,
     x0::AbstractVector{T}, options::ProxGradOptions=ProxGrad_options();
+    h=nothing,
     lb=nothing,
     ub=nothing,
     callback=noop_callback,
@@ -176,37 +179,11 @@ function ProxGrad(evalf::Function, evalJf::Function, A::AbstractVector{<:Abstrac
     start_time = time()
     params = _convert_proxgrad_options(T, options)
     x0_vec = Vector{T}(x0)
-    delta_T = T(delta)
-    isfinite(delta_T) && delta_T >= zero(T) || throw(ArgumentError("`delta` must be finite and nonnegative."))
+    # Reject an invalid line search before evaluating f; the run configures it again with m.
+    configure_linesearch(linesearch, (Fy, y) -> nothing, T, length(x0_vec), 1)
 
-    n = length(x0_vec)
-    m = length(A)
-
-    # Validations
-    @assert m > 0 "At least one matrix A must be provided"
-
-    for i in 1:m
-        @assert size(A[i], 1) == n && size(A[i], 2) == n "Matrix A[$i] must be square of size $n×$n"
-    end
-
-    # Process bounds
-    lb_vec = _convert_solver_bounds(T, lb, n, T(-Inf), :lb)
-    ub_vec = _convert_solver_bounds(T, ub, n, T(Inf), :ub)
-
-    # Check if lb <= ub
-    for i in 1:n
-        @assert lb_vec[i] <= ub_vec[i] "Lower bound lb[$i] = $(lb_vec[i]) must be less than or equal to upper bound ub[$i] = $(ub_vec[i])"
-    end
-
-    # Check if x0 is within bounds
-    for i in 1:n
-        if !(lb_vec[i] <= x0_vec[i] <= ub_vec[i])
-            @warn "x0[$i] = $(x0_vec[i]) is out of bounds [$(lb_vec[i]), $(ub_vec[i])]"
-        end
-    end
-
-    # Create the structure internally
-    SubProbParams = robust_subproblem_params(A, delta_T, lb_vec, ub_vec; max_cond_A=params.max_cond_A)
+    # Bounds, F0 = evalf(x0), m = length(F0) and the convex term in the element type T
+    (; m, lb_vec, ub_vec, F0, term) = _prepare_composite_problem(evalf, x0_vec, h, lb, ub)
 
     # Create result structure
     result = OptimResult(x0_vec, fill(T(NaN), m))
@@ -223,37 +200,32 @@ function ProxGrad(evalf::Function, evalJf::Function, A::AbstractVector{<:Abstrac
         return Jf
     end
 
-    """
-    Create the function
-                    h(x): R^n -> R^m,
-                    h(x) = (h_1(x), ..., h_m(x)),
-    where h_j(x) := max{<x,z> | z ∈ Z_j} and Z_j := {z ∈ R^n | -δ·e ≤ A_j z ≤ δ·e}  for j = 1, ..., m
-    """
-
-    h!(h, x) = evalh!(h, x, SubProbParams)
+    # h(x) = (h_1(x), ..., h_m(x)) of the convex term; h = 0 without one
+    h!(hx, x) = _evaluate_term!(hx, term, x)
 
     function subproblem(x, JF, h, method::Symbol)
         if method == :condg
-            return subproblem_condg(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_condg(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :proxgrad
-            return subproblem_proxgrad(x, JF, h, SubProbParams; sigma=params.mu, tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_proxgrad(x, JF, h, term, lb_vec, ub_vec; sigma=params.mu, tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :pdfpm
-            return subproblem_pdfpm(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_pdfpm(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         else
             error("The subproblem method is not supported: $method")
         end
     end
 
-    _ProxGrad_optimize!(result, f!, Jf!, h!, m, subproblem, params, callback; linesearch, total_start_time=start_time)
+    _ProxGrad_optimize!(result, f!, Jf!, h!, m, subproblem, params, callback; linesearch, total_start_time=start_time, F0)
     return result
 end
 
 """
-    _ProxGrad_optimize!(result, f!, Jf!, h!, m, subproblem, options, callback; linesearch)
+    _ProxGrad_optimize!(result, f!, Jf!, h!, m, subproblem, options, callback; linesearch, F0=nothing)
 
-Internal function that implements the ProxGrad algorithm.
+Internal function that implements the ProxGrad algorithm. `F0`, when given, is `f(x0)` and replaces
+the first evaluation of `f!` (see `_initial_f!`).
 """
-function _ProxGrad_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::Function, m::Int, subproblem::Function, options::ProxGradParams{T}, callback::Function; linesearch, total_start_time=time()) where {T<:AbstractFloat}
+function _ProxGrad_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::Function, m::Int, subproblem::Function, options::ProxGradParams{T}, callback::Function; linesearch, total_start_time=time(), F0=nothing) where {T<:AbstractFloat}
     result.status = :running
     result.message = "Optimization in progress"
 
@@ -295,7 +267,7 @@ function _ProxGrad_optimize!(result::OptimResult, f!::Function, Jf!::Function, h
     end
 
     # Initial evaluation
-    f!(Fx, x)
+    _initial_f!(f!, Fx, x, F0, result)
     Jf!(JF, x)
     success, message = h!(h, x)
 

@@ -1,28 +1,32 @@
 """
-    subproblem_condg(x, Jf, h, SubProbParams; kw...)
+    subproblem_condg(x, Jf, h, term, lb, ub; kw...)
 
 Solve the CondG linear subproblem at point `x`.
 
 This function handles two cases:
 
-**Special Case (`b_j = 0` for all j, i.e. δ = 0, where h = 0 exactly):**
+**Without a term (`term === nothing`, or a `RobustTerm` with δ = 0, where h = 0 exactly):**
     min τ
     s.t.
     <∇f_j(x), u - x> ≤ τ,   (∀ j)
     lb ≤ u ≤ ub
 
-**General Case (some `b_j ≠ 0`):**
+**With a term:**
     min τ
     s.t.
-    <∇f_j(x), u - x> + (<b_j, w_j> - h_j) ≤ τ
-    A_j' w_j = u
-    lb ≤ u ≤ ub,  w_j ≥ 0
+    <∇f_j(x), u - x> + (t_j - h_j) ≤ τ,   (∀ j)
+    t_j ≥ h_j(u) by the constraints of `term_epigraph!(model, term, j, u)`
+    lb ≤ u ≤ ub
+
+The epigraph must be polyhedral (HiGHS solves a linear program). For `RobustTerm` it is
+`A_j' w_j = u`, `w_j ≥ 0`, `t_j = <b_j, w_j>` with `A_j = [Ã_j; -Ã_j]` and `b_j = δe`.
 
 # Arguments
 - `x::AbstractVector`: Current point.
 - `Jf::AbstractMatrix`: Jacobian of `f` at `x`.
 - `h::AbstractVector`: Value of `h` at `x`.
-- `SubProbParams::SubProblemParams`: Problem parameters (A, b, lb, ub).
+- `term::Union{Nothing, AbstractConvexTerm}`: The convex term, or `nothing` for `h = 0`.
+- `lb::AbstractVector`, `ub::AbstractVector`: Bounds of `u`.
 
 # Keywords
 - `tol::Real`: Feasibility tolerances of HiGHS, at least `1e-10`, the smallest it accepts.
@@ -39,7 +43,8 @@ This function handles two cases:
 - `message::String`: Status message.
 """
 function subproblem_condg(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::AbstractVector{T},
-                          SubProbParams::SubProblemParams;
+                          term::Union{Nothing, AbstractConvexTerm},
+                          lb::AbstractVector, ub::AbstractVector;
                           tol::T = sqrt(eps(T)),
                           max_iter::Int = 10_000,
                           max_time::Real = 5.0,
@@ -55,11 +60,11 @@ function subproblem_condg(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
     end
 
     # Index set aligned with lb/ub/x
-    Iu = eachindex(SubProbParams.lb)
+    Iu = eachindex(lb)
     m  = length(h)
 
-    # h is omitted only where it vanishes identically: b_j = 0 for all j (δ = 0)
-    all_h_zero = all(j -> all(iszero, SubProbParams.b[j]), 1:m)
+    # h is omitted only where it is absent or vanishes identically (RobustTerm with δ = 0)
+    all_h_zero = _without_term(term)
 
     # -----------------------
     # Build (or reuse) model
@@ -92,7 +97,7 @@ function subproblem_condg(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
     # Variables & objective
     # -----------------------
     @variable(model, tau)
-    @variable(model, SubProbParams.lb[i] <= u[i in Iu] <= SubProbParams.ub[i])
+    @variable(model, lb[i] <= u[i in Iu] <= ub[i])
     @objective(model, Min, tau)
 
     # -----------------------
@@ -105,26 +110,13 @@ function subproblem_condg(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
             @constraint(model, dot(grad_j, [u[i] - x[i] for i in Iu]) <= tau)
         end
     else
-        # General model: includes w_j and A_j' w_j = u for all j
-        A_list = SubProbParams.A
-        b_list = SubProbParams.b
+        # General model: the epigraph t_j ≥ h_j(u) of each component
+        for j in 1:m
+            tj = term_epigraph!(model, term, j, u)
 
-        for j in 1:length(A_list)
-            Aj = A_list[j]
-            @assert axes(Aj, 2) == Iu "A[$j] has incompatible column axes with u"
-            rset = axes(Aj, 1)
-
-            # w_j ≥ 0
-            wj = @variable(model, [r in rset], lower_bound = 0.0)
-
-            # A_j' w_j = u
-            for i in axes(Aj, 2)
-                @constraint(model, sum(Aj[r, i] * wj[r] for r in rset) == u[i])
-            end
-            
-            # ⟨∇f_j(x), u - x⟩ + (⟨b_j, w_j⟩ - h_j) ≤ τ
+            # ⟨∇f_j(x), u - x⟩ + (t_j - h_j) ≤ τ
             grad_j = view(Jf, j, axes(Jf, 2))
-            @constraint(model,dot(grad_j, [u[i] - x[i] for i in Iu]) + (dot(b_list[j], wj) - h[j]) <= tau)
+            @constraint(model,dot(grad_j, [u[i] - x[i] for i in Iu]) + (tj - h[j]) <= tau)
         end
     end
 

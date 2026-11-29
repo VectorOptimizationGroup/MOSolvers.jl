@@ -19,13 +19,19 @@ using MOSolvers
 
 f(x) = [x[1]^2, (x[1] - 2)^2]
 Jf(x) = reshape([2x[1], 2(x[1] - 2)], 2, 1)
-A = [ones(1, 1), ones(1, 1)]
 
-result = ProxGrad(f, Jf, A, 0.0, [3.0], ProxGrad_options(verbose=0);
-                  lb=[-3.0], ub=[3.0])
+result = ProxGrad(f, Jf, [3.0], ProxGrad_options(verbose=0); lb=[-3.0], ub=[3.0])
 
 converged(result)
 result.x, result.Fval, result.status
+```
+
+A convex term `h` (here the robust term `hⱼ(x) = δ‖Aⱼ⁻ᵀx‖₁`) is passed as a keyword:
+
+```julia
+A = [ones(1, 1), ones(1, 1)]
+result = ProxGrad(f, Jf, [3.0], ProxGrad_options(verbose=0); h=RobustTerm(A, 0.1),
+                  lb=[-3.0], ub=[3.0])
 ```
 
 ## Documentation

@@ -161,134 +161,63 @@ function update!(result::OptimResult{T}; x=nothing, Fval=nothing, abs_theta=noth
     end
 end
 
-"""
-    struct SubProblemParams{T<:AbstractFloat}
-
-Structure that stores the parameters of a subproblem.
-
-# Fields
-- `A::Vector{<:AbstractMatrix{T}}`: subproblem matrices `A`.
-- `b::Vector{<:AbstractVector{T}}`: subproblem vectors `b`.
-- `lb::AbstractVector{T}`: lower bounds of the variables.
-- `ub::AbstractVector{T}`: upper bounds of the variables.
-- `delta::T`: robustness parameter δ; `NaN` when built by the four-argument constructor,
-  which takes arbitrary `b` instead.
-- `h_factors`: one LU factorization of `Ãⱼ` per objective, used by [`evalh!`](@ref) for
-  `hⱼ(x) = δ‖Ãⱼ⁻ᵀx‖₁`; `nothing` selects the linear-programming path.
-
-Build it with [`robust_subproblem_params`](@ref) for the robust sets of the solvers. The
-constructor `SubProblemParams(A, b, lb, ub)` keeps the linear-programming path for general
-polyhedra `{z : Aⱼz ≤ bⱼ}`.
-"""
-struct SubProblemParams{T<:AbstractFloat}
-    A::Vector{<:AbstractMatrix{T}}
-    b::Vector{<:AbstractVector{T}}
-    lb::AbstractVector{T}
-    ub::AbstractVector{T}
-    delta::T
-    h_factors::Union{Nothing, Vector{LU{T, Matrix{T}, Vector{Int}}}}
-
-    # Internal constructor with validations
-    function SubProblemParams(A::Vector{<:AbstractMatrix{T}}, b::Vector{<:AbstractVector{T}}, lb::AbstractVector{T}, ub::AbstractVector{T}) where {T<:AbstractFloat}
-        # Basic validations
-        @assert length(A) == length(b) "Number of A matrices must equal number of b vectors"
-        @assert length(lb) == length(ub) "Lower and upper bounds must have the same size"
-        
-        # Additional validation: check if dimensions are compatible
-        if !isempty(A) && !isempty(b)
-            n_vars = size(A[1], 2)  # number of columns of the first matrix A
-            @assert length(lb) == n_vars "Dimension of bounds must equal number of variables"
-            @assert length(ub) == n_vars "Dimension of bounds must equal number of variables"
-            
-            # Check if all matrices A have the same number of columns
-            for (i, A_i) in enumerate(A)
-                @assert size(A_i, 2) == n_vars "All A matrices must have the same number of columns (variables)"
-            end
-        end
-        
-        return new{T}(A, b, lb, ub, T(NaN), nothing)
-    end
-
-    # Used by robust_subproblem_params: same data plus δ and the factorizations of Ãⱼ.
-    function SubProblemParams(params::SubProblemParams{T}, delta::T,
-                              h_factors::Union{Nothing, Vector{LU{T, Matrix{T}, Vector{Int}}}}) where {T<:AbstractFloat}
-        return new{T}(params.A, params.b, params.lb, params.ub, delta, h_factors)
-    end
-end
-
-"""
-    robust_subproblem_params(A, delta, lb, ub; max_cond_A=1e8)
-
-Build the [`SubProblemParams`](@ref) of the robust sets
-`Zⱼ = {z : -δe ≤ Ãⱼz ≤ δe}`, with `A[j] = Ãⱼ` square, as used by the three solvers.
-
-Subproblems receive `Aⱼ = [Ãⱼ; -Ãⱼ]` and `bⱼ = δe`. For `δ > 0` each `Ãⱼ` is factorized once
-and [`evalh!`](@ref) uses `hⱼ(x) = δ‖Ãⱼ⁻ᵀx‖₁`, without solving a linear program.
-
-For `δ > 0`, each `Ãⱼ` is validated once, by its singular values: a non-square matrix, nonfinite
-entries, `σ_min = 0` or `κ₂ > max_cond_A` raise `ArgumentError` with `j`, `κ₂` and the limit.
-With `κ₂ ≈ 1e8` the relative error of the solve (`~κ₂u`) reaches the order of the error of the
-linear program, which is why this is the default limit.
-
-For `δ = 0` nothing is factorized and `h = 0`, the package's convention; this equals the
-linear-programming definition only when `Ãⱼ` is invertible.
-"""
-function robust_subproblem_params(A::AbstractVector{<:AbstractMatrix}, delta::Real,
-                                  lb::AbstractVector{T}, ub::AbstractVector{T};
-                                  max_cond_A::Real=1e8) where {T<:AbstractFloat}
-    delta_T = T(delta)
-    isfinite(delta_T) && delta_T >= zero(T) || throw(ArgumentError("`delta` must be finite and nonnegative."))
-    _check_max_cond_A(max_cond_A)
-    A_T = [T.(Aj) for Aj in A]
-    A2n = [[Aj; -Aj] for Aj in A_T]
-    b2n = [delta_T * ones(T, 2 * size(Aj, 1)) for Aj in A_T]
-    params = SubProblemParams(A2n, b2n, lb, ub)
-    h_factors = iszero(delta_T) ? nothing : [_validated_h_factor(A_T[j], j, max_cond_A) for j in eachindex(A_T)]
-    return SubProblemParams(params, delta_T, h_factors)
-end
-
-function _check_max_cond_A(max_cond_A::Real)
-    !isnan(max_cond_A) && max_cond_A > 0 || throw(ArgumentError("`max_cond_A` must be positive."))
-    return nothing
-end
-
 function _check_subproblem_tol(subproblem_tol)
     subproblem_tol === nothing && return nothing
     isfinite(subproblem_tol) && subproblem_tol > 0 || throw(ArgumentError("`subproblem_tol` must be finite and positive."))
     return nothing
 end
 
-function _validated_h_factor(Aj::AbstractMatrix{T}, j::Int, max_cond_A::Real) where {T<:AbstractFloat}
-    size(Aj, 1) == size(Aj, 2) || throw(ArgumentError("A[$j] must be square; its size is $(size(Aj))."))
-    (; kappa, sigma_min) = _h_matrix_diagnostics(Aj)
-    limit = "limit `max_cond_A` = $max_cond_A"
-    isnan(kappa) && throw(ArgumentError("A[$j] has nonfinite entries: κ₂ = $kappa; $limit."))
-    iszero(sigma_min) && throw(ArgumentError("A[$j] is singular: κ₂ = $kappa; $limit."))
-    kappa > max_cond_A && throw(ArgumentError("A[$j] is ill conditioned: κ₂ = $kappa; $limit."))
-    F = lu(Matrix{T}(Aj); check=false)
-    issuccess(F) || throw(ArgumentError("A[$j] is singular: its LU factorization has a zero pivot; κ₂ = $kappa; $limit."))
-    return F
-end
+"""
+    _initial_f!(f!, Fx, x, F0, result)
 
-function _h_matrix_diagnostics(Aj::AbstractMatrix)
-    T = float(eltype(Aj))
-    all(isfinite, Aj) || return (; kappa=T(NaN), sigma_min=T(NaN))
-    sigma = svdvals(Matrix{T}(Aj))
-    sigma_min = sigma[end]
-    # A zero matrix has σ_max = σ_min = 0: κ₂ is infinite, not 0/0.
-    return (; kappa=iszero(sigma_min) ? T(Inf) : sigma[1] / sigma_min, sigma_min)
+First evaluation of `f` in a run, at `x = x0`. The solvers evaluate `F0 = evalf(x0)` once to learn
+`m`; that value is reused here and counted as the evaluation it replaces, so `n_f_evals` is the same
+as if `f!` were called. With `F0 === nothing`, call `f!`.
+"""
+function _initial_f!(f!, Fx, x, F0, result::OptimResult)
+    if F0 === nothing
+        f!(Fx, x)
+    else
+        result.n_f_evals += 1
+        Fx .= F0
+    end
+    return Fx
 end
 
 """
-    h_matrix_diagnostics(A)
+    _prepare_composite_problem(evalf, x0_vec, h, lb, ub)
 
-Return, for each matrix in `A`, the named tuple `(; kappa, sigma_min)` with its 2-norm condition
-number and smallest singular value, as validated by [`robust_subproblem_params`](@ref). Both are
-`NaN` for nonfinite entries; a singular matrix has `kappa = Inf`. Nothing is rejected here.
+Common input processing of CondG, ProxGrad and PDFPM: bounds converted to the element type `T` of
+`x0_vec` and checked (`lb ≤ ub`, warning when `x0` is outside), `F0 = evalf(x0)` and
+`m = length(F0)`, and the convex term `h` checked against `n` and `m` and converted to `T`.
 """
-h_matrix_diagnostics(A::AbstractVector{<:AbstractMatrix}) = [_h_matrix_diagnostics(Aj) for Aj in A]
+function _prepare_composite_problem(evalf, x0_vec::Vector{T}, h, lb, ub) where {T<:AbstractFloat}
+    n = length(x0_vec)
 
+    # Process bounds
+    lb_vec = _convert_solver_bounds(T, lb, n, T(-Inf), :lb)
+    ub_vec = _convert_solver_bounds(T, ub, n, T(Inf), :ub)
 
+    # Check if lb <= ub
+    for i in 1:n
+        @assert lb_vec[i] <= ub_vec[i] "Lower bound lb[$i] = $(lb_vec[i]) must be less than or equal to upper bound ub[$i] = $(ub_vec[i])"
+    end
+
+    # Check if x0 is within bounds
+    for i in 1:n
+        if !(lb_vec[i] <= x0_vec[i] <= ub_vec[i])
+            @warn "x0[$i] = $(x0_vec[i]) is out of bounds [$(lb_vec[i]), $(ub_vec[i])]"
+        end
+    end
+
+    # The number of objectives comes from f itself; F0 is reused as the first evaluation.
+    F0 = evalf(x0_vec)
+    m = length(F0)
+    m > 0 || throw(ArgumentError("evalf(x0) must return at least one value."))
+
+    term = _prepare_convex_term(T, h, n, m)
+    return (; n, m, lb_vec, ub_vec, F0, term)
+end
 
 """
     process_bounds(bound, n, default_value)

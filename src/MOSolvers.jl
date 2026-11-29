@@ -9,6 +9,10 @@ A package for Multi-Objective Optimization using descent methods.
 - [`PDFPM`]: Partially Derivative-Free Proximal Method.
 - [`SteepestDescent`]: Multiobjective steepest descent method.
 
+# Convex term
+`CondG`, `ProxGrad` and `PDFPM` minimize `F = f + h` over the box `lb ≤ x ≤ ub`; the keyword `h`
+takes a convex term ([`AbstractConvexTerm`], built-in [`RobustTerm`]) or `nothing` for `h = 0`.
+
 # Configuration
 Each solver has a corresponding options constructor:
 - [`CondG_options`]
@@ -34,7 +38,7 @@ module MOSolvers
     include("internals/termination.jl")
     include("utils/input_conversion.jl")
     include("internals/linesearch_interface.jl")
-    include("utils/evalh.jl")
+    include("utils/convex_term.jl")
 
     # Include subproblems
     include("subproblems/subproblem_condg.jl")
@@ -58,6 +62,6 @@ module MOSolvers
     # Reexport the line-search configuration used by CondG and ProxGrad
     export BackTracking, InitialStatic
 
-    # Export support-function utilities
-    export SubProblemParams, robust_subproblem_params, h_matrix_diagnostics, evalh!, clear_evalh_cache!, set_evalh_highs_limits!
+    # Export the convex term h of F = f + h and its protocol
+    export AbstractConvexTerm, RobustTerm, ncomponents, term_value!, term_epigraph!, h_matrix_diagnostics
 end

@@ -4,12 +4,42 @@
 
 ### Breaking
 
+- `CondG`, `ProxGrad` and `PDFPM` no longer take the matrices `A` and the radius `delta` as
+  positional arguments. The convex term `h` of `F = f + h` is the keyword `h`: `nothing` (default,
+  `h = 0`, no matrices needed) or an `AbstractConvexTerm`, such as `RobustTerm(A, delta)` for the
+  former robust term. `x0` is now the argument after the functions, as in `SteepestDescent`, and
+  `m = length(evalf(x0))`; that evaluation is the first one of the run, so `n_f_evals`, the
+  iterates and the statuses are unchanged (bit for bit with `h = RobustTerm(A, delta)`; with
+  `delta = 0`, also with `h = nothing`). The former positional methods are removed.
+
+  | Before | After |
+  | --- | --- |
+  | `CondG(evalf, evalJf, A, delta, x0, options; lb, ub, linesearch, callback)` | `CondG(evalf, evalJf, x0, options; h=RobustTerm(A, delta), lb, ub, linesearch, callback)` |
+  | `ProxGrad(evalf, evalJf, A, delta, x0, options; lb, ub, linesearch, callback)` | `ProxGrad(evalf, evalJf, x0, options; h=RobustTerm(A, delta), lb, ub, linesearch, callback)` |
+  | `PDFPM(evalf, A, delta, x0, options; evalJf, lb, ub, callback)` | `PDFPM(evalf, x0, options; evalJf, h=RobustTerm(A, delta), lb, ub, callback)` |
+  | `CondG(evalf, evalJf, A, 0.0, x0, options; ...)` (h = 0) | `CondG(evalf, evalJf, x0, options; ...)` |
+  | `CondG_options(max_cond_A=κ)` (also `ProxGrad_options`, `PDFPM_options`) | `RobustTerm(A, delta; max_cond_A=κ)` |
+
+- `max_cond_A` moved from `CondG_options`, `ProxGrad_options` and `PDFPM_options` to
+  `RobustTerm`, which validates (by the singular values) and factorizes the matrices when it is
+  built; passing `max_cond_A` to an options constructor is now a `MethodError`, and the header
+  printed with `verbose > 0` no longer shows it.
+- Removed `SubProblemParams`, `robust_subproblem_params`, `evalh!`, `clear_evalh_cache!` and
+  `set_evalh_highs_limits!`. `RobustTerm(A, delta)` replaces `robust_subproblem_params` (the box is
+  no longer part of it) and `term_value!(h, term, x)` replaces `evalh!(h, x, params)`. The
+  linear-programming evaluation of `max{xᵀz : Aⱼz ≤ bⱼ}` for general polyhedra, its HiGHS model
+  cache and limits are gone: the solvers never used them (they use the closed form), and such a
+  term can now be written as an `AbstractConvexTerm`. The internal subproblems take
+  `(x, Jf, h, term, lb, ub)` instead of `(x, Jf, h, params)`.
 - `PDFPM`: the default decrease of the acceptance test (Step 4) is now
   `(α/2)σ‖p-x‖²`. Runs that relied on the former default change;
   `decrease_rule=:epsilon_trace` restores the former rule, `αε²/(27σ(1+T)²)`, bit by bit.
 
 ### Added
 
+- Convex-term protocol: `AbstractConvexTerm` with `ncomponents(term)`, `term_value!(hx, term, x)`
+  and `term_epigraph!(model, term, j, u)` (an epigraph formulation added to the JuMP model of the
+  subproblems; polyhedral for CondG). `RobustTerm(A, delta; max_cond_A=1e8)` is the built-in term.
 - `PDFPM_options(decrease_rule=:proximal_step | :epsilon_trace)`.
 - `PDFPM_options(curvature=:bfgs | :zero)`: `:zero` keeps `Bⱼ = 0` in every iteration,
   without the BFGS update, so `T = 0` and the proximal-step threshold is `ε/3`.

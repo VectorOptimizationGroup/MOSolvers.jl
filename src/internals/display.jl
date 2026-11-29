@@ -129,7 +129,6 @@ function _global_header_pairs(options, n::Int, m::Int)
         "Variables (n)" => string(n),
         "Objectives (m)" => string(m),
         "Max Iterations" => string(options.max_iter),
-        "Max Cond A" => @sprintf("%.2e", options.max_cond_A),
         "Subproblem Tol" => @sprintf("%.2e", options.subproblem_tol),
     ]
     isfinite(options.max_time) && push!(pairs, "Max Time (s)" => @sprintf("%.2e", options.max_time))

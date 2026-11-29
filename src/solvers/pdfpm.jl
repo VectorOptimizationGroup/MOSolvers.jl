@@ -21,7 +21,6 @@ Base.@kwdef struct PDFPMOptions
     max_subproblem_iter::Int = 200
     lambda_factor::Union{Function,Real} = 0.1
     lambda_min::Real = 1e-12
-    max_cond_A::Real = 1e8
     subproblem_tol::Union{Nothing,Real} = nothing
     decrease_rule::Symbol = :proximal_step
     curvature::Symbol = :bfgs
@@ -38,7 +37,6 @@ Base.@kwdef struct PDFPMOptions
         max_subproblem_iter,
         lambda_factor,
         lambda_min,
-        max_cond_A,
         subproblem_tol,
         decrease_rule,
         curvature,
@@ -55,7 +53,6 @@ Base.@kwdef struct PDFPMOptions
             Int(max_subproblem_iter),
             lambda_factor,
             lambda_min,
-            max_cond_A,
             subproblem_tol,
             Symbol(decrease_rule),
             Symbol(curvature),
@@ -81,7 +78,6 @@ Parameters for the Partially Derivative-Free Proximal Method (PDFPM) solver.
 - `max_subproblem_iter::Int`: Maximum number of iterations for the subproblem.
 - `lambda_factor::Union{Function, T}`: Factor to determine the finite difference parameters.
 - `lambda_min::T`: Minimum value for the finite difference parameter λ.
-- `max_cond_A::T`: Largest accepted condition number of the matrices `Ãⱼ` when `delta > 0`.
 - `subproblem_tol::T`: Tolerance of the subproblem solver.
 - `decrease_rule::Symbol`: Decrease required in Step 4 (`:proximal_step` or `:epsilon_trace`).
 - `curvature::Symbol`: Curvature matrices `Bⱼ` (`:bfgs` or `:zero`).
@@ -98,7 +94,6 @@ struct PDFPMParams{T<:AbstractFloat}
     max_subproblem_iter::Int # Maximum subproblem iterations
     lambda_factor::Union{Function, T} # Percentage in [0,1] of the interval [0, ϵ/(σ√n)] used as λ via λ = min(max(lambda_factor * ϵ/(σ√n), λ_min), ϵ/(σ√n)). If a Function, it is evaluated at runtime; called as lambda_factor(; iter); the return value is converted to T
     lambda_min::T # Minimum lambda for finite differences
-    max_cond_A::T # Largest accepted condition number of the matrices Ãⱼ
     subproblem_tol::T # Tolerance of the subproblem solver
     decrease_rule::Symbol # Decrease required in Step 4
     curvature::Symbol # Curvature matrices B_j
@@ -131,7 +126,6 @@ internally as a `Float64`.
 - `max_subproblem_iter::Integer = 200`: Maximum subproblem iterations.
 - `lambda_factor::Union{Real,Function} = 0.1`: Factor for the finite-difference step. Numeric values are clamped to `[0, 1]`; functions are called as `lambda_factor(; iter)`.
 - `lambda_min::Real = 1e-12`: Minimum finite difference step λ; it never lifts λ above `ε/(σ√n)`, the bound of Step 1.
-- `max_cond_A::Real = 1e8`: Largest accepted `κ₂(Ãⱼ)` when `delta > 0`; see [`robust_subproblem_params`](@ref).
 - `subproblem_tol::Union{Nothing,Real} = nothing`: Tolerance of the subproblem solver; `nothing` means `sqrt(eps(T))` for the element type `T` of `x0`.
 - `decrease_rule::Symbol = :proximal_step`: Decrease `d` required in Step 4. `:proximal_step`
   is `d = (α/2)σ‖p-x‖²`; `:epsilon_trace` is `d = αε²/(27σ(1+T)²)`, the rule before this option.
@@ -142,8 +136,8 @@ internally as a `Float64`.
 # Returns
 - `PDFPMOptions`: A public configuration object for the PDFPM solver.
 """
-function PDFPM_options(; verbose=1, max_iter=1000, max_time=3600.0, print_interval=1, store_level=:none, epsilon=1e-10, sigma=1.0, alpha=0.1, max_subproblem_iter=200, lambda_factor=0.1, lambda_min=1e-12, max_cond_A=1e8, subproblem_tol=nothing, decrease_rule=:proximal_step, curvature=:bfgs)
-    return PDFPMOptions(verbose, max_iter, max_time, print_interval, store_level, epsilon, sigma, alpha, max_subproblem_iter, lambda_factor, lambda_min, max_cond_A, subproblem_tol, decrease_rule, curvature)
+function PDFPM_options(; verbose=1, max_iter=1000, max_time=3600.0, print_interval=1, store_level=:none, epsilon=1e-10, sigma=1.0, alpha=0.1, max_subproblem_iter=200, lambda_factor=0.1, lambda_min=1e-12, subproblem_tol=nothing, decrease_rule=:proximal_step, curvature=:bfgs)
+    return PDFPMOptions(verbose, max_iter, max_time, print_interval, store_level, epsilon, sigma, alpha, max_subproblem_iter, lambda_factor, lambda_min, subproblem_tol, decrease_rule, curvature)
 end
 
 function _validate_pdfpm_options(options::PDFPMOptions)
@@ -153,7 +147,6 @@ function _validate_pdfpm_options(options::PDFPMOptions)
     options.max_subproblem_iter > 0 || throw(ArgumentError("`max_subproblem_iter` must be positive."))
     options.store_level in STORE_LEVELS ||
         throw(ArgumentError("The store level is not supported: $(options.store_level)"))
-    _check_max_cond_A(options.max_cond_A)
     _check_subproblem_tol(options.subproblem_tol)
     options.decrease_rule in PDFPM_DECREASE_RULES ||
         throw(ArgumentError("The decrease rule is not supported: $(options.decrease_rule); use one of $(PDFPM_DECREASE_RULES)"))
@@ -195,7 +188,6 @@ function _convert_pdfpm_options(::Type{T}, options::PDFPMOptions) where {T<:Abst
         options.max_subproblem_iter,
         lambda_factor,
         lambda_min,
-        T(options.max_cond_A),
         options.subproblem_tol === nothing ? sqrt(eps(T)) : T(options.subproblem_tol),
         options.decrease_rule,
         options.curvature,
@@ -203,37 +195,49 @@ function _convert_pdfpm_options(::Type{T}, options::PDFPMOptions) where {T<:Abst
 end
 
 """
-    PDFPM(evalf, A, delta, x0, options; evalJf=nothing, lb=nothing, ub=nothing, callback=noop_callback)
+    PDFPM(evalf, x0, options=PDFPM_options(); evalJf=nothing, h=nothing, lb=nothing, ub=nothing,
+          callback=noop_callback)
 
 Solve a composite multi-objective optimization problem using the Partially Derivative-Free Proximal Method (PDFPM).
 
 The problem is defined as:
-    min_{x ∈ Ω} F(x) = f(x) + h(x)
+    min_{x ∈ Ω} F(x) = f(x) + h(x),   Ω = {x : lb ≤ x ≤ ub}
 
-where f: R^n -> R^m is a smooth vector-valued function, and h: R^n -> R^m is a convex function defined as:
-    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }
+where f: R^n -> R^m is a smooth vector-valued function and h: R^n -> R^m is the convex term given by
+the keyword `h` ([`AbstractConvexTerm`](@ref)): `h = nothing` (default) means h = 0, and
+[`RobustTerm`](@ref)`(A, delta)` gives the robust term
+    h_j(x) = max{<x,z> | z ∈ Z_j},   Z_j = { z ∈ R^n | -δ e ≤ A_j z ≤ δ e }.
+The number of objectives m is `length(evalf(x0))`; that evaluation is the first one of the run
+(it is counted once in `n_f_evals`).
 
 This method can use finite differences if the Jacobian `evalJf` is not provided.
 
 # Arguments
 - `evalf::Function`: Evaluate the objective function f(x).
-- `A::Vector{<:AbstractMatrix}`: A vector of matrices defining the sets Z_j.
-- `delta::Real`: The scaling parameter δ for the sets Z_j.
 - `x0::AbstractVector`: Initial guess.
 - `options::PDFPMOptions`: Options for the solver (see [`PDFPM_options`]).
 
 # Keywords
 - `evalJf::Union{Nothing, Function}`: Evaluate the Jacobian Jf(x). If `nothing`, finite differences are used.
+- `h::Union{Nothing, AbstractConvexTerm} = nothing`: Convex term h; `nothing` means h = 0. Its
+  [`ncomponents`](@ref) must equal `length(evalf(x0))`.
 - `lb`: Lower-bounds vector. If omitted, variables are unbounded below.
 - `ub`: Upper-bounds vector. If omitted, variables are unbounded above.
 - `callback::Function`: Called after a nonconverged outer iteration as `callback(iter, result)`. Return exactly `true` to stop.
 
 # Returns
 - `result::OptimResult`: Optimization result containing solution `x`, objective values `Fval`, and other statistics.
+
+# Throws
+- `ArgumentError`: invalid options, bounds of the wrong length or type, `evalf(x0)` empty, or a term
+  `h` whose number of components differs from `length(evalf(x0))` (or, for a `RobustTerm`, whose
+  matrices are not `n × n`). A `RobustTerm` given in another element type is rebuilt in the element
+  type of `x0` and may throw the errors of its constructor.
 """
-function PDFPM(evalf::Function, A::AbstractVector{<:AbstractMatrix}, delta::Real,
+function PDFPM(evalf::Function,
     x0::AbstractVector{T}, options::PDFPMOptions=PDFPM_options();
     evalJf::Union{Nothing,Function}=nothing,
+    h=nothing,
     lb=nothing,
     ub=nothing,
     callback=noop_callback) where {T<:AbstractFloat}
@@ -241,37 +245,8 @@ function PDFPM(evalf::Function, A::AbstractVector{<:AbstractMatrix}, delta::Real
     start_time = time()
     params = _convert_pdfpm_options(T, options)
     x0_vec = Vector{T}(x0)
-    delta_T = T(delta)
-    isfinite(delta_T) && delta_T >= zero(T) || throw(ArgumentError("`delta` must be finite and nonnegative."))
-
-    n = length(x0_vec)
-    m = length(A)
-
-    # Validations
-    @assert m > 0 "At least one matrix A must be provided"
-
-    for i in 1:m
-        @assert size(A[i], 1) == n && size(A[i], 2) == n "Matrix A[$i] must be square of size $n×$n"
-    end
-
-    # Process bounds
-    lb_vec = _convert_solver_bounds(T, lb, n, T(-Inf), :lb)
-    ub_vec = _convert_solver_bounds(T, ub, n, T(Inf), :ub)
-
-    # Check if lb <= ub
-    for i in 1:n
-        @assert lb_vec[i] <= ub_vec[i] "Lower bound lb[$i] = $(lb_vec[i]) must be less than or equal to upper bound ub[$i] = $(ub_vec[i])"
-    end
-
-    # Check if x0 is within bounds
-    for i in 1:n
-        if !(lb_vec[i] <= x0_vec[i] <= ub_vec[i])
-            @warn "x0[$i] = $(x0_vec[i]) is out of bounds [$(lb_vec[i]), $(ub_vec[i])]"
-        end
-    end
-
-    # Create the structure internally
-    SubProbParams = robust_subproblem_params(A, delta_T, lb_vec, ub_vec; max_cond_A=params.max_cond_A)
+    # Bounds, F0 = evalf(x0), m = length(F0) and the convex term in the element type T
+    (; m, lb_vec, ub_vec, F0, term) = _prepare_composite_problem(evalf, x0_vec, h, lb, ub)
 
     # Create result structure
     result = OptimResult(x0_vec, fill(T(NaN), m))
@@ -296,39 +271,34 @@ function PDFPM(evalf::Function, A::AbstractVector{<:AbstractMatrix}, delta::Real
         return Jf
     end
 
-    """
-    Create the function
-                    h(x): R^n -> R^m,
-                    h(x) = (h_1(x), ..., h_m(x)),
-    where h_j(x) := max{<x,z> | z ∈ Z_j} and Z_j := {z ∈ R^n | -δ·e ≤ A_j z ≤ δ·e}  for j = 1, ..., m
-    """
-
-    h!(h, x) = evalh!(h, x, SubProbParams)
+    # h(x) = (h_1(x), ..., h_m(x)) of the convex term; h = 0 without one
+    h!(hx, x) = _evaluate_term!(hx, term, x)
 
     function subproblem(x, JF, h, method::Symbol; sigma::T=1.0, B::Union{Nothing, Vector{<:AbstractMatrix{T}}}=nothing)
         if method == :condg
-            return subproblem_condg(x, JF, h, SubProbParams; tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_condg(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :proxgrad
-            return subproblem_proxgrad(x, JF, h, SubProbParams; sigma=sigma, tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_proxgrad(x, JF, h, term, lb_vec, ub_vec; sigma=sigma, tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :pdfpm
-            return subproblem_pdfpm(x, JF, h, SubProbParams; sigma=sigma, B=B, tol=params.subproblem_tol, verbose=params.verbose)
+            return subproblem_pdfpm(x, JF, h, term, lb_vec, ub_vec; sigma=sigma, B=B, tol=params.subproblem_tol, verbose=params.verbose)
         else
             error("The subproblem method is not supported: $method")
         end
     end
 
-    _PDFPM_optimize!(result, f!, Jf!, Jf_is_analytic, h!, m, subproblem, params, callback; total_start_time=start_time)
+    _PDFPM_optimize!(result, f!, Jf!, Jf_is_analytic, h!, m, subproblem, params, callback; total_start_time=start_time, F0)
     return result
 end
 
 """
-    _PDFPM_optimize!(result, f!, Jf!, Jf_is_analytic, h!, m, subproblem, options, callback; initial_B=nothing)
+    _PDFPM_optimize!(result, f!, Jf!, Jf_is_analytic, h!, m, subproblem, options, callback; initial_B=nothing, F0=nothing)
 
 Internal function that implements the PDFPM algorithm. `initial_B` replaces the
 initial curvature matrices of `options.curvature` (identity for `:bfgs`, zero for `:zero`);
-it is copied and is not part of the public interface.
+it is copied and is not part of the public interface. `F0`, when given, is `f(x0)` and replaces
+the first evaluation of `f!` (see `_initial_f!`).
 """
-function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_is_analytic::Bool, h!::Function, m::Int, subproblem::Function, options::PDFPMParams{T}, callback::Function; total_start_time=time(), initial_B=nothing) where {T<:AbstractFloat}
+function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_is_analytic::Bool, h!::Function, m::Int, subproblem::Function, options::PDFPMParams{T}, callback::Function; total_start_time=time(), initial_B=nothing, F0=nothing) where {T<:AbstractFloat}
 
     result.status = :running
     result.message = "Optimization in progress"
@@ -372,7 +342,7 @@ function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_i
     end
 
     # Compute F and JF
-    f!(Fx, x)
+    _initial_f!(f!, Fx, x, F0, result)
     Jf!(JF, x; lambda=lambda)
     success, message = h!(h, x)
 

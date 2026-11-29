@@ -1,29 +1,29 @@
 """
-    subproblem_pdfpm(x, Jf, h, SubProbParams; kw...)
+    subproblem_pdfpm(x, Jf, h, term, lb, ub; kw...)
 
 Solve the PDFPM quadratic subproblem at point `x`.
 
 This function handles two cases:
 
-**Special Case (`b_j = 0` for all j, i.e. δ = 0, where h = 0 exactly):**
+**Without a term (`term === nothing`, or a `RobustTerm` with δ = 0, where h = 0 exactly):**
     min τ + (σ/2)||u - x||^2
     s.t.
     <∇f_j(x), u - x> + (1/2)(u - x)' B_j (u - x) ≤ τ,   (∀ j)
     lb ≤ u ≤ ub
 
-**General Case (some `b_j ≠ 0`):**
+**With a term:**
     min τ + (σ/2)||u - x||^2
     s.t.
-    <∇f_j(x), u - x> + (1/2)(u - x)' B_j (u - x) + (<b_j, w_j> - h_j) ≤ τ,  if b_j ≠ 0
-    <∇f_j(x), u - x> + (1/2)(u - x)' B_j (u - x)                      ≤ τ,  if b_j = 0
-    A_j' w_j = u (∀ j)
-    lb ≤ u ≤ ub, w_j ≥ 0
+    <∇f_j(x), u - x> + (1/2)(u - x)' B_j (u - x) + (t_j - h_j) ≤ τ,  (∀ j)
+    t_j ≥ h_j(u) by the constraints of `term_epigraph!(model, term, j, u)`
+    lb ≤ u ≤ ub
 
 # Arguments
 - `x::AbstractVector`: Current point.
 - `Jf::AbstractMatrix`: Jacobian of `f` at `x`.
 - `h::AbstractVector`: Value of `h` at `x`.
-- `SubProbParams::SubProblemParams`: Problem parameters.
+- `term::Union{Nothing, AbstractConvexTerm}`: The convex term, or `nothing` for `h = 0`.
+- `lb::AbstractVector`, `ub::AbstractVector`: Bounds of `u`.
 
 # Keywords
 - `sigma::Real`: Regularization parameter σ.
@@ -42,7 +42,8 @@ This function handles two cases:
 - `message::String`: Status message.
 """
 function subproblem_pdfpm(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::AbstractVector{T},
-                            SubProbParams::SubProblemParams;
+                            term::Union{Nothing, AbstractConvexTerm},
+                            lb::AbstractVector, ub::AbstractVector;
                             sigma::T = one(T),
                             B::Union{Nothing, Vector{<:AbstractMatrix{T}}} = nothing,
                             tol::T = sqrt(eps(T)),
@@ -59,11 +60,7 @@ function subproblem_pdfpm(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
 
     # Basic dimensions and shortcuts
     Iu   = eachindex(x)                  # indices of u, x, lb/ub
-    m    = length(SubProbParams.A)       # number of objectives
-    A    = SubProbParams.A
-    b    = SubProbParams.b
-    lb   = SubProbParams.lb
-    ub   = SubProbParams.ub
+    m    = length(h)                     # number of objectives
 
     # Handle B: if nothing, use identity for each j
     local B_loc
@@ -72,7 +69,7 @@ function subproblem_pdfpm(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
     else
         B_loc = B
     end
-    @assert length(B_loc) == m "B must have same length as A/b/h/Jf"
+    @assert length(B_loc) == m "B must have same length as h/Jf"
 
     # ------------------------------------------------------------------
     # Build Ipopt model
@@ -125,38 +122,24 @@ function subproblem_pdfpm(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
     # ------------------------------------------------------------------
     # Constraints
     # ------------------------------------------------------------------
-    # The term h_j is omitted only where it vanishes identically: b_j = 0 (δ = 0).
-    if all(j -> all(iszero, b[j]), 1:m)
-        # Special case: b_j = 0 for all j → no w_j, no A_j' w_j = u
+    # The term h_j is omitted only where it is absent or vanishes identically (RobustTerm with δ = 0).
+    if _without_term(term)
+        # No term: no epigraph variables
         for j in 1:m
             grad_j = view(Jf, j, axes(Jf,2))
             quad_j = 0.5 * dot(B_loc[j] * d, d)
             @constraint(model, dot(grad_j, [d[i] for i in Iu]) + quad_j <= tau)
         end
     else
-        # General case: need w_j and A_j' w_j = u for all j
+        # General case: the epigraph t_j ≥ h_j(u) of each component
         for j in 1:m
-            Aj = A[j]
-            @assert axes(Aj, 2) == Iu "A[$j] has wrong dimension"
-            rset = axes(Aj, 1)
-
-            # Slack-like variables w_j ≥ 0
-            wj = @variable(model, [r in rset], lower_bound = 0.0)
-
-            # A_j' w_j = u
-            for i in axes(Aj, 2)
-                @constraint(model, sum(Aj[r, i]*wj[r] for r in rset) == u[i])
-            end
+            tj = term_epigraph!(model, term, j, u)
 
             # Constraint depending on h_j
             grad_j = view(Jf, j, axes(Jf,2))
             quad_j = 0.5 * dot(B_loc[j] * d, d)
-            if !all(iszero, b[j])
-                @constraint(model, dot(grad_j, [d[i] for i in Iu]) + quad_j +
-                                   (dot(b[j], wj) - h[j]) <= tau)
-            else
-                @constraint(model, dot(grad_j, [d[i] for i in Iu]) + quad_j <= tau)
-            end
+            @constraint(model, dot(grad_j, [d[i] for i in Iu]) + quad_j +
+                               (tj - h[j]) <= tau)
         end
     end
 
