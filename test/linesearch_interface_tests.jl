@@ -73,11 +73,11 @@ end
 
     # A failure reported by the evaluator ends the search with its message.
     d = T[0, 1, 0, 0.5] .- x
-    failing!(Fy, y) = "evalh! failed: backend error"
+    failing!(Fy, y) = "Evaluation of h failed: backend error"
     r = MOSolvers.perform_linesearch!(MOSolvers.configure_linesearch(BackTracking(), failing!, T, 4, 3),
                                       x, JF, d, theta, Fx, slopes)
     @test !r.success && r.reason === :evaluation_failure
-    @test r.message == "evalh! failed: backend error" && r.nfev == 1
+    @test r.message == "Evaluation of h failed: backend error" && r.nfev == 1
     quiet!(Fy, y) = (Fy .= f(y); nothing)
     quiet = MOSolvers.configure_linesearch(BackTracking(), quiet!, T, 4, 3)
     @test (@inferred MOSolvers.perform_linesearch!(quiet, x, JF, d, theta, Fx, slopes)).success

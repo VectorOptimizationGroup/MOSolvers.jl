@@ -31,6 +31,8 @@
   cache and limits are gone: the solvers never used them (they use the closed form), and such a
   term can now be written as an `AbstractConvexTerm`. The internal subproblems take
   `(x, Jf, h, term, lb, ub)` instead of `(x, Jf, h, params)`.
+- Messages of a failed evaluation of `h` start with `"Evaluation of h failed: "` instead of
+  `"evalh! failed: "`.
 - `PDFPM`: the default decrease of the acceptance test (Step 4) is now
   `(α/2)σ‖p-x‖²`. Runs that relied on the former default change;
   `decrease_rule=:epsilon_trace` restores the former rule, `αε²/(27σ(1+T)²)`, bit by bit.

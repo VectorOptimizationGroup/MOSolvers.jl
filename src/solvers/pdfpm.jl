@@ -349,7 +349,7 @@ function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_i
     # Check if h! failed
     if !success
         return _finalize_optimization!(result, options, total_start_time, :evaluation_failure,
-                                       "evalh! failed: " * message)
+                                       "Evaluation of h failed: " * message)
     end
 
     h_prev .= h
@@ -418,7 +418,7 @@ function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_i
                 # Check if h! failed in F evaluation
                 if !success
                     return _finalize_optimization!(result, options, total_start_time, :evaluation_failure,
-                                                   "evalh! failed: " * message)
+                                                   "Evaluation of h failed: " * message)
                 end
                 Fx .+= h
                 if !all(isfinite, Fx)
@@ -445,7 +445,7 @@ function _PDFPM_optimize!(result::OptimResult, f!::Function, Jf!::Function, Jf_i
             # Check if h! failed in F evaluation
             if !success
                 return _finalize_optimization!(result, options, total_start_time, :evaluation_failure,
-                                               "evalh! failed: " * message)
+                                               "Evaluation of h failed: " * message)
             end
 
             Fx .+= h

@@ -243,7 +243,7 @@ function _CondG_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::
         try
             f!(Fx_ls, y)
             success, message = h!(h_ls, y)
-            success || return "evalh! failed: " * message
+            success || return "Evaluation of h failed: " * message
             Fy .= Fx_ls .+ h_ls
             return nothing
         catch e
@@ -266,7 +266,7 @@ function _CondG_optimize!(result::OptimResult, f!::Function, Jf!::Function, h!::
     # Check if h! failed
     if !success
         return _finalize_optimization!(result, options, total_start_time, :evaluation_failure,
-                                       "evalh! failed: " * message)
+                                       "Evaluation of h failed: " * message)
     end
 
     if !all(isfinite, Fx) || !all(isfinite, JF) || !all(isfinite, h)
