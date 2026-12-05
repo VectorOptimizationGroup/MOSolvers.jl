@@ -39,3 +39,7 @@ result = ProxGrad(f, Jf, [3.0], ProxGrad_options(verbose=0); h=RobustTerm(A, 0.1
 The [documentation](docs/src/index.md) covers the problem formulation, solver
 options, stopping criteria, line searches, API, and references.
 See [docs/README.md](docs/README.md) to browse it on a local server.
+
+## License
+
+MOSolvers.jl is distributed under the [MIT License](LICENSE).
