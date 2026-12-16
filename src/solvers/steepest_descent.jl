@@ -148,19 +148,25 @@ last `min(k, memory) + 1` iterates.
 # Keywords
 - `callback::Function`: Called after a nonconverged outer iteration as
   `callback(iter, result)`. Return exactly `true` to stop.
-- `linesearch = STEEPEST_DESCENT_LINESEARCH`: `BackTracking` line search of
+- `linesearch = STEEPEST_DESCENT_LINESEARCH`: `BackTracking` or `Wolfe` line search of
   MultiObjectiveLineSearches, configured once in the element type of `x0`. Its
   `[minstep, maxstep]` must contain `[bb_min, bb_max]` when `initial_step = :bb`, and 1.
+  `Wolfe` requires `memory = 0`; it receives the slopes `JF(x)·d` and the initial step
+  (1 or BB), evaluates `F` and `JF` together at each trial, and the accepted step reuses the
+  values and the Jacobian of its last trial. A `Wolfe` warning (`status === :warning`) accepts
+  the step, with a `@warn` when `verbose > 0`, except with `alpha == 0`: the run then stops
+  with `:numerical_failure` (stagnation).
 
 # Stopping and result
 The run stops with `status = :optimality_tolerance` when `abs_theta < opt_tol` (see
 `stationarity_norm`) or when the direction is zero. Other statuses: `:max_iter`,
 `:max_time`, `:callback`, `:evaluation_failure` (an evaluation failed during the line
 search), `:subproblem_failure` (the subproblem solver failed), `:line_search_failure` and
-`:numerical_failure` (nonfinite values, or a direction that is not of descent for every
-objective). `result.abs_theta` is the stationarity measure at `result.x`; `n_f_evals`
-counts every evaluation of `F`, including the line-search trials; `n_Jf_evals` counts the
-Jacobians, one per iteration plus the initial one.
+`:numerical_failure` (nonfinite values, a direction that is not of descent for every
+objective, or a `Wolfe` warning with a null step). `result.abs_theta` is the stationarity
+measure at `result.x`; `n_f_evals` counts every evaluation of `F`, including the line-search
+trials; `n_Jf_evals` counts the Jacobians: with `BackTracking`, one per iteration plus the
+initial one; with `Wolfe`, one per trial plus the initial one.
 
 # Returns
 - `result::OptimResult`: Solution `x`, objective values `Fval` and statistics.
@@ -224,7 +230,23 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
             return "Error evaluating F: " * string(e)
         end
     end
-    ls = configure_steepest_descent_linesearch(linesearch, F!, T, n, m)
+    # Wolfe evaluation: Fy = F(y) and Dy = JF(y)·d. The Jacobian of the last y is kept in
+    # JF_cache (y in y_cache), so the accepted step reuses it without a new evaluation.
+    JF_cache = zeros(T, m, n)
+    y_cache = fill(T(NaN), n)
+    function VD!(Fy, Dy, y, dir)
+        y_cache .= T(NaN)
+        try
+            f!(Fy, y)
+            Jf!(JF_cache, y)
+        catch e
+            return "Error evaluating F or its Jacobian: " * string(e)
+        end
+        y_cache .= y
+        mul!(Dy, JF_cache, dir)
+        return nothing
+    end
+    ls = configure_steepest_descent_linesearch(linesearch, F!, VD!, T, n, m)
 
     if options.verbose > 0
         print_optimizer_header("SteepestDescent", options, n, m)
@@ -294,9 +316,21 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
             end
         end
 
-        ls_result = MultiObjectiveLineSearches.perform_linesearch!(ls, x, d, Fx; slopes, factor=slopes,
-            reference=options.memory > 0 ? reference : nothing, alpha0)
-        if !ls_result.success
+        ls_result = if linesearch isa Wolfe
+            MultiObjectiveLineSearches.perform_linesearch!(ls, x, d, Fx; slopes, alpha0)
+        else
+            MultiObjectiveLineSearches.perform_linesearch!(ls, x, d, Fx; slopes, factor=slopes,
+                reference=options.memory > 0 ? reference : nothing, alpha0)
+        end
+        if ls_result.status === :warning
+            # Wolfe warning: the step is evaluated and the buffers are complete at alpha. Accept it,
+            # as the Fortran callers of the search do, unless the step is null (stagnation).
+            if iszero(ls_result.alpha)
+                return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
+                                               "Line search stagnated with a null step ($(ls_result.reason))")
+            end
+            options.verbose > 0 && @warn "Line search warning; step accepted" reason=ls_result.reason alpha=ls_result.alpha iter
+        elseif !ls_result.success
             status = ls_result.reason === :evaluation_failure ? :evaluation_failure : :line_search_failure
             message = ls_result.reason === :evaluation_failure ? ls_result.message :
                       "Line search failed: " * ls_result.message
@@ -312,7 +346,11 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         length(history) > options.memory + 1 && popfirst!(history)
         norm_progress = T(norm(x - result.x, Inf) / max(1, norm(result.x, Inf)))
 
-        Jf!(JF, x)
+        if linesearch isa Wolfe && y_cache == x
+            JF .= JF_cache
+        else
+            Jf!(JF, x)
+        end
         if !all(isfinite, JF)
             return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
                                            "Nonfinite Jacobian after the accepted step")

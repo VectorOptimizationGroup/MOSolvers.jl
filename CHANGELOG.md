@@ -46,6 +46,16 @@
 - `PDFPM_options(curvature=:bfgs | :zero)`: `:zero` keeps `Bⱼ = 0` in every iteration,
   without the BFGS update, so `T = 0` and the proximal-step threshold is `ε/3`.
   `:bfgs` (default) is the former behavior.
+- `SteepestDescent(...; linesearch=Wolfe(condition=:strong | :standard))`: the multiobjective
+  Wolfe search of MultiObjectiveLineSearches (`main`, `9a2bc95` or later), reexported as `Wolfe`.
+  The search receives the slopes `JF·d` and the initial step (1 or Barzilai–Borwein), evaluates
+  `F` and `JF` together at each trial, and the accepted step reuses the values and the Jacobian
+  of its last trial, so `n_Jf_evals` counts one Jacobian per trial plus the initial one. A search
+  warning accepts the step (with a `@warn` when `verbose > 0`), except a warning with a null step,
+  which stops the run with `:numerical_failure`. `Wolfe` requires `memory = 0` and a
+  `[minstep, maxstep]` that contains 1 and, with `initial_step = :bb`, `[bb_min, bb_max]`.
+  `CondG` and `ProxGrad` reject `Wolfe` with an `ArgumentError`; the `BackTracking` default of
+  every solver is unchanged.
 
 ### Fixed
 

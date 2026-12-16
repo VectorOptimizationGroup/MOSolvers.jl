@@ -21,7 +21,8 @@ Each solver has a corresponding options constructor:
 - [`SteepestDescent_options`]
 
 `CondG`, `ProxGrad` and `SteepestDescent` take their line search from MultiObjectiveLineSearches;
-`BackTracking` and `InitialStatic` are reexported.
+`BackTracking`, `InitialStatic` and `Wolfe` are reexported. `Wolfe` is accepted only by
+`SteepestDescent`.
 """
 module MOSolvers
 
@@ -31,7 +32,7 @@ module MOSolvers
     using JuMP, HiGHS, Ipopt
     using Printf
     import MultiObjectiveLineSearches
-    using MultiObjectiveLineSearches: BackTracking, InitialStatic
+    using MultiObjectiveLineSearches: BackTracking, InitialStatic, Wolfe
 
     # Include auxiliary functions
     include("utils/solver_utils.jl")
@@ -59,8 +60,9 @@ module MOSolvers
     export SteepestDescent, SteepestDescent_options
     export converged
 
-    # Reexport the line-search configuration used by CondG and ProxGrad
-    export BackTracking, InitialStatic
+    # Reexport the line-search configurations (BackTracking: CondG, ProxGrad, SteepestDescent;
+    # Wolfe: SteepestDescent)
+    export BackTracking, InitialStatic, Wolfe
 
     # Export the convex term h of F = f + h and its protocol
     export AbstractConvexTerm, RobustTerm, ncomponents, term_value!, term_epigraph!, h_matrix_diagnostics

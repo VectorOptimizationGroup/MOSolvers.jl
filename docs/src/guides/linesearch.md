@@ -40,5 +40,15 @@ search is configured once per solver call in the element type of `x0`.
 counts step reductions; the initial evaluation is additional. Nonfinite trials
 are reduced by halving the step. An evaluator failure ends the search.
 
+SteepestDescent also accepts
+[`Wolfe`](https://vectoroptimizationgroup.github.io/MultiObjectiveLineSearches.jl/dev/wolfe/)
+(`condition = :strong` or `:standard`), with `memory = 0`. Its `[minstep, maxstep]`
+must contain 1 and, with `initial_step = :bb`, `[bb_min, bb_max]`. Each trial
+evaluates `F` and the Jacobian together, and the accepted step reuses them, so
+`n_Jf_evals` counts one Jacobian per trial plus the initial one. A search that
+ends with a warning (`status === :warning`) accepts its step, except a null
+step, which stops the run with `:numerical_failure`. CondG and ProxGrad reject
+`Wolfe`.
+
 PDFPM selects candidates through its own regularization and decrease loop;
 its controls are described on the [PDFPM](@ref) page.

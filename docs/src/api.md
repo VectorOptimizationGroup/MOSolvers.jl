@@ -45,7 +45,7 @@ MOSolvers.set_evalh_highs_limits!
 
 ## Line-search configuration
 
-`BackTracking` and `InitialStatic` are provided by
+`BackTracking`, `InitialStatic` and `Wolfe` are provided by
 [MultiObjectiveLineSearches.jl](https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl)
 and exported by MOSolvers. See [Line search](@ref backtracking) for their use
-with CondG and ProxGrad.
+with CondG, ProxGrad and SteepestDescent; `Wolfe` is accepted only by SteepestDescent.
