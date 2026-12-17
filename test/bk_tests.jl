@@ -47,6 +47,12 @@ end
     h = identity_term(length(prob.x0), length(prob.evalf(prob.x0)))
     opts = ProxGrad_options(verbose=0, max_iter=50, opt_tol=1e-6, max_time=5.0, mu=1.0)
 
+    # Warm-up: the first call compiles the subproblem solver, which can take
+    # longer than max_time after a fresh dependency resolution. Same types and
+    # data, so the timed call below runs compiled code; the RNG is not touched.
+    warmup_opts = ProxGrad_options(verbose=0, max_iter=1, opt_tol=1e-6, max_time=3600.0, mu=1.0)
+    ProxGrad(prob.evalf, prob.evalJf, copy(prob.x0), warmup_opts; h, lb=prob.lb, ub=prob.ub)
+
     result = ProxGrad(prob.evalf, prob.evalJf, copy(prob.x0), opts; h, lb=prob.lb, ub=prob.ub)
 
     @test converged(result)
