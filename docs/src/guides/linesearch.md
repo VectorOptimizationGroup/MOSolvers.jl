@@ -46,9 +46,10 @@ SteepestDescent also accepts
 must contain 1 and, with `initial_step = :bb`, `[bb_min, bb_max]`. Each trial
 evaluates `F` and the Jacobian together, and the accepted step reuses them, so
 `n_Jf_evals` counts one Jacobian per trial plus the initial one. A search that
-ends with a warning (`status === :warning`) accepts its step, except a null
-step, which stops the run with `:numerical_failure`. CondG and ProxGrad reject
-`Wolfe`.
+ends with a warning (`status === :warning`) accepts its step, except when the
+trial point equals `x` (including a null step): the run then stops with
+`:line_search_failure`, as when the `BackTracking` trial point is
+indistinguishable from `x`. CondG and ProxGrad reject `Wolfe`.
 
 PDFPM selects candidates through its own regularization and decrease loop;
 its controls are described on the [PDFPM](@ref) page.

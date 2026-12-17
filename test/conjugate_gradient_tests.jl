@@ -132,7 +132,15 @@ end
         # The default opt_tol bounds ½‖v‖²; for the max-norm measure, a tolerance of the same scale.
         opt_tol = stationarity_norm === :euclidean ? 5sqrt(eps(T)) : sqrt(10sqrt(eps(T)))
         r = ConjugateGradient(cf, cJ, T.(x0), quiet_cg(; beta_factor, stationarity_norm, opt_tol, store_level=:low))
-        @test converged(r) && r.abs_theta < opt_tol && eltype(r.x) === T
+        if name == "three" && beta_factor == 1.0 && T === Float32
+            # Float32 with the pure β: after about 540 iterations the line search has the point x
+            # at α_l = 0 and its next trial gives x again; it ends with :indistinguishable_point
+            # (log of the M4 of MultiObjectiveLineSearches, 2026-12-17).
+            @test r.status === :line_search_failure && eltype(r.x) === T
+            @test r.message == "Line search failed: The trial point is indistinguishable from x"
+        else
+            @test converged(r) && r.abs_theta < opt_tol && eltype(r.x) === T
+        end
         # One evaluation of F and JF per line-search trial plus the initial one; the accepted
         # step reuses the values and the Jacobian of its last trial.
         @test (r.n_f_evals, r.n_Jf_evals) == (nf[], nJ[])
@@ -180,18 +188,38 @@ end
     @test r.iter == 2 && r.x_trace[2] == s.x_trial && r.n_restarts == 1
 end
 
-@testset "ConjugateGradient: a warning that does not move x is stagnation" begin
-    # cos at x = 1e17: the search ends with :rounding_errors at a positive step that does not
-    # change x.
+@testset "ConjugateGradient: a trial point indistinguishable from x stops the run" begin
+    # cos at x = 1e17: the first trial x + α₀d equals x, and the search ends with :failure and
+    # :indistinguishable_point without evaluation, as BackTracking; the status and the message
+    # are those of the BackTracking path of SteepestDescent.
     f(x) = [cos(x[1])]
     Jf(x) = reshape([-sin(x[1])], 1, 1)
     x0 = [1e17]
     s = first_search(f, Jf, x0, MOSolvers.CONJUGATE_GRADIENT_LINESEARCH)
-    @test s.status === :warning && s.alpha > 0 && s.x_trial == x0
+    @test s.status === :failure && s.reason === :indistinguishable_point && s.nfev == 0
     r = ConjugateGradient(f, Jf, x0, quiet_cg(opt_tol=0))
-    @test r.status === :numerical_failure && occursin("does not change x", r.message)
+    rb = SteepestDescent(f, Jf, x0, SteepestDescent_options(verbose=0, opt_tol=0))
+    @test r.status === rb.status === :line_search_failure && r.message == rb.message == "Line search failed: The trial point is indistinguishable from x"
     @test r.iter == 0 && r.x == x0 && r.Fval == f(x0)
-    @test r.n_f_evals == 1 + s.nfev && r.n_Jf_evals == 1 + s.ndev
+    @test r.n_f_evals == r.n_Jf_evals == 1
+
+    # A warning with alpha = 0 (Float32, functions (b) and (h) of Lucambio Pérez and Prudente,
+    # 2019, at t = 0, with minstep = 0): the trial point is x, and the run stops with
+    # :line_search_failure, the message of BackTracking and the reason of the warning.
+    fb(t) = (t + 0.004f0)^5 - 2 * (t + 0.004f0)^4
+    dfb(t) = 5 * (t + 0.004f0)^4 - 8 * (t + 0.004f0)^3
+    fh(t) = iszero(t) ? zero(t) : -t + 1000 * t^3 * sin(1 / t)
+    dfh(t) = iszero(t) ? -one(t) : -1 + 3000 * t^2 * sin(1 / t) - 1000 * t * cos(1 / t)
+    bh_f(x) = [fb(x[1]), fh(x[1])]
+    bh_J(x) = reshape([dfb(x[1]), dfh(x[1])], 2, 1)
+    x0 = Float32[0]
+    spec = Wolfe(minstep=0)
+    s = first_search(bh_f, bh_J, x0, spec)
+    @test s.status === :warning && iszero(s.alpha) && s.x_trial == x0
+    r = ConjugateGradient(bh_f, bh_J, x0, quiet_cg(opt_tol=0); linesearch=spec)
+    @test r.status === :line_search_failure
+    @test r.message == "Line search failed: The trial point is indistinguishable from x ($(s.reason))"
+    @test r.iter == 0 && r.x == x0 && r.n_f_evals == 1 + s.nfev && r.n_Jf_evals == 1 + s.ndev
 end
 
 @testset "ConjugateGradient: failures of the line search" begin

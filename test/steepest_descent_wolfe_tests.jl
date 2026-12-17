@@ -84,7 +84,7 @@ dfh(t) = iszero(t) ? -one(t) : -1 + 3000 * t^2 * sin(1 / t) - 1000 * t * cos(1 /
 bh_f(x) = [fb(x[1]), fh(x[1])]
 bh_J(x) = reshape([dfb(x[1]), dfh(x[1])], 2, 1)
 
-@testset "SteepestDescent with Wolfe: a warning with a null step is stagnation" begin
+@testset "SteepestDescent with Wolfe: a warning that returns x stops the run" begin
     x0 = Float32[0]
     for condition in (:strong, :standard)
         # The search alone: a warning with alpha = 0.
@@ -97,10 +97,12 @@ bh_J(x) = reshape([dfb(x[1]), dfh(x[1])], 2, 1)
                                   value_derivative! = vd!)
         s = perform_linesearch!(ls, x0, d, Fx; slopes=J * d, alpha0=1.0f0)
         @test s.status === :warning && iszero(s.alpha)
-        # The solver stops with a numerical failure and does not accept the null step.
+        # The solver stops as BackTracking at a point indistinguishable from x, and does not
+        # accept the null step.
         r = SteepestDescent(bh_f, bh_J, x0, SteepestDescent_options(verbose=0, opt_tol=0);
                             linesearch=Wolfe(; condition))
-        @test r.status === :numerical_failure && occursin("null step", r.message)
+        @test r.status === :line_search_failure
+        @test r.message == "Line search failed: The trial point is indistinguishable from x (rounding_errors)"
         @test r.iter == 0 && r.x == x0 && r.Fval == Fx
         @test r.n_f_evals == 1 + s.nfev && r.n_Jf_evals == 1 + s.ndev
     end
@@ -119,6 +121,22 @@ end
         end
     end
     @test r.status === :max_iter && r.iter == 1 && r.x[1] > 0
+end
+
+@testset "SteepestDescent: Wolfe and BackTracking stop alike at a point indistinguishable from x" begin
+    # cos at x = 1e17: the first trial x + d equals x. Wolfe ends with :failure and the reason
+    # :indistinguishable_point, as BackTracking, and the solver reports both alike.
+    f(x) = [cos(x[1])]
+    Jf(x) = reshape([-sin(x[1])], 1, 1)
+    x0 = [1e17]
+    quiet = SteepestDescent_options(verbose=0, opt_tol=0)
+    rw = SteepestDescent(f, Jf, x0, quiet; linesearch=Wolfe())
+    rb = SteepestDescent(f, Jf, x0, quiet)
+    for r in (rw, rb)
+        @test r.status === :line_search_failure
+        @test r.message == "Line search failed: The trial point is indistinguishable from x"
+        @test r.iter == 0 && r.x == x0 && (r.n_f_evals, r.n_Jf_evals) == (1, 1)
+    end
 end
 
 @testset "Wolfe is rejected where it does not apply" begin

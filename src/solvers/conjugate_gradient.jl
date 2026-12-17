@@ -312,16 +312,17 @@ iterations.
   `beta_factor`. Each trial evaluates `F` and `JF` together, and the accepted step reuses the
   values and the Jacobian of its last trial. A warning (`status === :warning`) accepts the
   step, with a `@warn` when `verbose > 0`, and restarts the next direction, except when the
-  trial point equals `x`: the run then stops with `:numerical_failure` (stagnation).
+  trial point equals `x` (including `alpha == 0`): the run then stops with
+  `:line_search_failure`, with the message of a trial point indistinguishable from `x`.
   `BackTracking` and `Wolfe(condition = :standard)` raise `ArgumentError`.
 
 # Stopping and result
 The run stops with `status = :optimality_tolerance` when `abs_theta < opt_tol` (see
 `stationarity_norm`) or when `v(x)` is zero. Other statuses: `:max_iter`, `:max_time`,
 `:callback`, `:evaluation_failure` (an evaluation failed during the line search),
-`:subproblem_failure` (the subproblem gave no direction), `:line_search_failure` and
-`:numerical_failure` (nonfinite values, `v(x)` not a descent direction, or a line-search warning
-that does not move `x`). `n_f_evals` and `n_Jf_evals` count every evaluation of `F` and of `JF`:
+`:subproblem_failure` (the subproblem gave no direction), `:line_search_failure` (the search
+failed, or a warning returned `x` itself) and `:numerical_failure` (nonfinite values or `v(x)`
+not a descent direction). `n_f_evals` and `n_Jf_evals` count every evaluation of `F` and of `JF`:
 one per line-search trial plus the initial one each.
 
 # Returns
@@ -460,10 +461,11 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
         warning = ls_result.status === :warning
         if warning
             # The buffers are complete at alpha. Accept the step and restart the next direction,
-            # unless the step does not move x (stagnation).
+            # unless the trial point is x (including alpha = 0): then stop as BackTracking does at
+            # such a point.
             if ls_result.x_trial == state.x
-                return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
-                                               "Line search stagnated: the step does not change x ($(ls_result.reason))")
+                return _finalize_optimization!(result, options, total_start_time, :line_search_failure,
+                                               "Line search failed: The trial point is indistinguishable from x ($(ls_result.reason))")
             end
             options.verbose > 0 &&
                 @warn "Line search warning; step accepted and direction restarted" reason=ls_result.reason alpha=ls_result.alpha iter

@@ -64,7 +64,7 @@ function cg_dy_reference(f, Jf, x0::AbstractVector{T}; eta=nothing, opt_tol=5sqr
         a0 = ref_alpha0(T, k, norm(v), alpha_prev, theta_prev, theta)
         r = perform_linesearch!(ls, x, d, F; slopes, alpha0=a0)
         r.status === :failure && return out(r.reason === :evaluation_failure ? :evaluation_failure : :line_search_failure)
-        r.status === :warning && r.x_trial == x && return out(:numerical_failure)
+        r.status === :warning && r.x_trial == x && return out(:line_search_failure)
         restart = r.status === :warning
         dprev, theta_prev, alpha_prev = d, theta, r.alpha
         x, F = copy(r.x_trial), copy(r.F_trial)
@@ -110,7 +110,7 @@ function dy_scalar_reference(f, g, x0::AbstractVector{T}; eta=1, opt_tol=5sqrt(e
         a0 = ref_alpha0(T, k, norm(gx), alpha_prev, theta_prev, theta)
         r = perform_linesearch!(ls, x, d, F; slopes=[theta], alpha0=a0)
         r.status === :failure && return out(:line_search_failure)
-        r.status === :warning && r.x_trial == x && return out(:numerical_failure)
+        r.status === :warning && r.x_trial == x && return out(:line_search_failure)
         restart = r.status === :warning
         dprev, gprev, theta_prev, alpha_prev = d, gx, theta, r.alpha
         x, F = copy(r.x_trial), copy(r.F_trial)

@@ -154,16 +154,17 @@ last `min(k, memory) + 1` iterates.
   `Wolfe` requires `memory = 0`; it receives the slopes `JF(x)·d` and the initial step
   (1 or BB), evaluates `F` and `JF` together at each trial, and the accepted step reuses the
   values and the Jacobian of its last trial. A `Wolfe` warning (`status === :warning`) accepts
-  the step, with a `@warn` when `verbose > 0`, except with `alpha == 0`: the run then stops
-  with `:numerical_failure` (stagnation).
+  the step, with a `@warn` when `verbose > 0`, except when the trial point equals `x`
+  (including `alpha == 0`): the run then stops with `:line_search_failure`, as with a
+  `BackTracking` trial point indistinguishable from `x`.
 
 # Stopping and result
 The run stops with `status = :optimality_tolerance` when `abs_theta < opt_tol` (see
 `stationarity_norm`) or when the direction is zero. Other statuses: `:max_iter`,
 `:max_time`, `:callback`, `:evaluation_failure` (an evaluation failed during the line
-search), `:subproblem_failure` (the subproblem solver failed), `:line_search_failure` and
-`:numerical_failure` (nonfinite values, a direction that is not of descent for every
-objective, or a `Wolfe` warning with a null step). `result.abs_theta` is the stationarity
+search), `:subproblem_failure` (the subproblem solver failed), `:line_search_failure` (the
+search failed, or a `Wolfe` warning returned `x` itself) and `:numerical_failure` (nonfinite
+values or a direction that is not of descent for every objective). `result.abs_theta` is the stationarity
 measure at `result.x`; `n_f_evals` counts every evaluation of `F`, including the line-search
 trials; `n_Jf_evals` counts the Jacobians: with `BackTracking`, one per iteration plus the
 initial one; with `Wolfe`, one per trial plus the initial one.
@@ -311,10 +312,11 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         end
         if ls_result.status === :warning
             # Wolfe warning: the step is evaluated and the buffers are complete at alpha. Accept it,
-            # as the Fortran callers of the search do, unless the step is null (stagnation).
-            if iszero(ls_result.alpha)
-                return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
-                                               "Line search stagnated with a null step ($(ls_result.reason))")
+            # as the Fortran callers of the search do, unless the trial point is x (including
+            # alpha = 0): then stop as BackTracking does at such a point.
+            if ls_result.x_trial == x
+                return _finalize_optimization!(result, options, total_start_time, :line_search_failure,
+                                               "Line search failed: The trial point is indistinguishable from x ($(ls_result.reason))")
             end
             options.verbose > 0 && @warn "Line search warning; step accepted" reason=ls_result.reason alpha=ls_result.alpha iter
         elseif !ls_result.success

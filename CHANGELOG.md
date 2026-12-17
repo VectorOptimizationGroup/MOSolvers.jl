@@ -51,8 +51,12 @@
   The search receives the slopes `JF·d` and the initial step (1 or Barzilai–Borwein), evaluates
   `F` and `JF` together at each trial, and the accepted step reuses the values and the Jacobian
   of its last trial, so `n_Jf_evals` counts one Jacobian per trial plus the initial one. A search
-  warning accepts the step (with a `@warn` when `verbose > 0`), except a warning with a null step,
-  which stops the run with `:numerical_failure`. `Wolfe` requires `memory = 0` and a
+  warning accepts the step (with a `@warn` when `verbose > 0`), except a warning whose trial
+  point equals `x` (including a null step), which stops the run with `:line_search_failure` and
+  the message of a `BackTracking` trial point indistinguishable from `x`, followed by the reason
+  of the warning. A search that ends with `:failure` and the reason `:indistinguishable_point`
+  (MultiObjectiveLineSearches `feat/indistinguishable-point`, `1420c01` or later) stops the run
+  with the status and the message of `BackTracking`. `Wolfe` requires `memory = 0` and a
   `[minstep, maxstep]` that contains 1 and, with `initial_step = :bb`, `[bb_min, bb_max]`.
   `CondG` and `ProxGrad` reject `Wolfe` with an `ArgumentError`; the `BackTracking` default of
   every solver is unchanged.
