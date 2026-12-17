@@ -17,4 +17,5 @@ using Test
     include("steepest_descent_subproblem_tests.jl")
     include("steepest_descent_tests.jl")
     include("steepest_descent_wolfe_tests.jl")
+    include("conjugate_gradient_tests.jl")
 end

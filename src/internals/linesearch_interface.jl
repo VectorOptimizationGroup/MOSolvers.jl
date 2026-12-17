@@ -77,3 +77,85 @@ configure_steepest_descent_linesearch(linesearch::Wolfe, F!, VD!, ::Type{T}, n::
                                       m::Integer) where {T<:AbstractFloat} =
     MultiObjectiveLineSearches.configure_linesearch(linesearch, F!, zeros(T, n), zeros(T, m);
                                                     value_derivative! = VD!)
+
+"""
+    WolfeEvaluator(f!, Jf!, ::Type{T}, n, m)
+
+`value_derivative!` callback of `Wolfe` for the solvers that receive the whole Jacobian from
+the user. `(evaluator)(Fy, Dy, y, d)` evaluates `F(y)` with `f!(Fy, y)` and `JF(y)` with
+`Jf!(J, y)` (both count their calls), writes `Dy = JF(y)·d` and returns `nothing`; if either
+throws, it returns the message "Error evaluating F or its Jacobian: …". The Jacobian of the last
+evaluated `y` stays in `JF_cache`, with `y` in `y_cache` (`NaN` after a failure), so the accepted
+step can reuse it through [`cached_jacobian!`](@ref).
+"""
+struct WolfeEvaluator{T<:AbstractFloat,F,J}
+    f!::F
+    Jf!::J
+    JF_cache::Matrix{T}
+    y_cache::Vector{T}
+end
+
+WolfeEvaluator(f!, Jf!, ::Type{T}, n::Integer, m::Integer) where {T<:AbstractFloat} =
+    WolfeEvaluator{T,typeof(f!),typeof(Jf!)}(f!, Jf!, zeros(T, m, n), fill(T(NaN), n))
+
+function (evaluator::WolfeEvaluator{T})(Fy, Dy, y, dir) where {T}
+    evaluator.y_cache .= T(NaN)
+    try
+        evaluator.f!(Fy, y)
+        evaluator.Jf!(evaluator.JF_cache, y)
+    catch e
+        return "Error evaluating F or its Jacobian: " * string(e)
+    end
+    evaluator.y_cache .= y
+    mul!(Dy, evaluator.JF_cache, dir)
+    return nothing
+end
+
+"""
+    cached_jacobian!(JF, evaluator::WolfeEvaluator, x) -> Bool
+
+Copy into `JF` the Jacobian of the last point evaluated by `evaluator` when that point equals
+`x`, and return whether it did. Nothing is evaluated.
+"""
+function cached_jacobian!(JF, evaluator::WolfeEvaluator, x)
+    evaluator.y_cache == x || return false
+    JF .= evaluator.JF_cache
+    return true
+end
+
+"""
+    check_conjugate_gradient_linesearch(linesearch, params)
+
+Reject, before any evaluation, a line search that ConjugateGradient cannot use: not a `Wolfe`
+(`BackTracking` does not give the directional derivatives at the accepted point that β of
+Dai–Yuan needs), a `Wolfe` with `condition = :standard`, or one whose `minstep` exceeds
+`params.initial_step_min` or 1 in the element type of `params` (every initial step of the
+solver is then in `[minstep, maxstep]`).
+"""
+function check_conjugate_gradient_linesearch(linesearch::Wolfe, params)
+    T = typeof(params.initial_step_min)
+    linesearch.condition === :strong ||
+        throw(ArgumentError("ConjugateGradient with `beta = :DY` requires the strong Wolfe conditions: " *
+                            "use `Wolfe(condition = :strong)`."))
+    T(linesearch.minstep) <= min(params.initial_step_min, one(T)) ||
+        throw(ArgumentError("The `minstep` of `linesearch` must not exceed `initial_step_min` nor 1."))
+    return nothing
+end
+
+check_conjugate_gradient_linesearch(::BackTracking, params) =
+    throw(ArgumentError("ConjugateGradient requires `Wolfe`: β of Dai–Yuan needs the directional " *
+                        "derivatives at the accepted point, which `BackTracking` does not compute."))
+
+check_conjugate_gradient_linesearch(linesearch, params) =
+    throw(ArgumentError("Unsupported line-search specification of type $(typeof(linesearch))."))
+
+"""
+    configure_conjugate_gradient_linesearch(linesearch::Wolfe, F!, evaluator, ::Type{T}, n, m)
+
+Prepare a `linesearch` accepted by `check_conjugate_gradient_linesearch` in the element type
+`T`, with `evaluator` (a [`WolfeEvaluator`](@ref)) as `value_derivative!`.
+"""
+configure_conjugate_gradient_linesearch(linesearch::Wolfe, F!, evaluator, ::Type{T}, n::Integer,
+                                        m::Integer) where {T<:AbstractFloat} =
+    MultiObjectiveLineSearches.configure_linesearch(linesearch, F!, zeros(T, n), zeros(T, m);
+                                                    value_derivative! = evaluator)
