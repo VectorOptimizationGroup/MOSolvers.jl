@@ -34,6 +34,8 @@ Container structure holding the results produced by an optimization solver.
   threshold of Step 3, the decrease required by Step 4 and `minⱼ[Fⱼ(x) - Fⱼ(p)]`. `NaN` before any
   test and for CondG and ProxGrad; `actual_decrease` is `NaN` if that test stopped at Step 3.
 - `n_sigma_doublings::Int`: PDFPM only: total doublings of σ in the run.
+- `n_restarts::Int`: ConjugateGradient only: iterations after the first whose direction was
+  reset to the steepest descent direction `v(x)` (restarts); 0 for the other solvers.
 - `status::Symbol`: Termination cause; see [`converged`](@ref).
 - `message::String`: Human-readable termination or error message.
 """
@@ -62,6 +64,7 @@ mutable struct OptimResult{T<:AbstractFloat}
     required_decrease::T
     actual_decrease::T
     n_sigma_doublings::Int
+    n_restarts::Int
     status::Symbol
     message::String
 end
@@ -97,6 +100,7 @@ function OptimResult(x0::AbstractVector{T}, Fval::AbstractVector{T}) where {T<:A
         T(NaN),                 # required_decrease
         T(NaN),                 # actual_decrease
         0,                      # n_sigma_doublings
+        0,                      # n_restarts
         :not_started,           # status
         "Optimization not started")  # message
 end

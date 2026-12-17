@@ -193,6 +193,28 @@ function _solver_header_pairs(options::SteepestDescentParams)
     return pairs
 end
 
+function _global_header_pairs(options::ConjugateGradientParams, n::Int, m::Int)
+    pairs = Pair{String,String}[
+        "Variables (n)" => string(n),
+        "Objectives (m)" => string(m),
+        "Max Iterations" => string(options.max_iter),
+    ]
+    isfinite(options.max_time) && push!(pairs, "Max Time (s)" => @sprintf("%.2e", options.max_time))
+    return pairs
+end
+
+function _solver_header_pairs(options::ConjugateGradientParams)
+    eta = options.beta_factor === nothing ? "0.99(1-σ)/(1+σ)" : @sprintf("%.2e", options.beta_factor)
+    return Pair{String,String}[
+        "Optimality Tol" => @sprintf("%.2e", options.opt_tol),
+        "Store Level" => string(options.store_level),
+        "Stationarity Norm" => string(options.stationarity_norm),
+        "Beta (β)" => string(options.beta),
+        "Beta Factor (η)" => eta,
+        "Initial Step" => @sprintf("[%.0e, %.0e]", options.initial_step_min, options.initial_step_max),
+    ]
+end
+
 """
     print_optimizer_header(optimizer_name::String, options, n::Int, m::Int)
 

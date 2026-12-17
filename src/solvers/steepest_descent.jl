@@ -230,23 +230,10 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
             return "Error evaluating F: " * string(e)
         end
     end
-    # Wolfe evaluation: Fy = F(y) and Dy = JF(y)·d. The Jacobian of the last y is kept in
-    # JF_cache (y in y_cache), so the accepted step reuses it without a new evaluation.
-    JF_cache = zeros(T, m, n)
-    y_cache = fill(T(NaN), n)
-    function VD!(Fy, Dy, y, dir)
-        y_cache .= T(NaN)
-        try
-            f!(Fy, y)
-            Jf!(JF_cache, y)
-        catch e
-            return "Error evaluating F or its Jacobian: " * string(e)
-        end
-        y_cache .= y
-        mul!(Dy, JF_cache, dir)
-        return nothing
-    end
-    ls = configure_steepest_descent_linesearch(linesearch, F!, VD!, T, n, m)
+    # Wolfe evaluation: Fy = F(y) and Dy = JF(y)·d. The Jacobian of the last y is kept, so the
+    # accepted step reuses it without a new evaluation.
+    evaluator = WolfeEvaluator(f!, Jf!, T, n, m)
+    ls = configure_steepest_descent_linesearch(linesearch, F!, evaluator, T, n, m)
 
     if options.verbose > 0
         print_optimizer_header("SteepestDescent", options, n, m)
@@ -346,11 +333,7 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         length(history) > options.memory + 1 && popfirst!(history)
         norm_progress = T(norm(x - result.x, Inf) / max(1, norm(result.x, Inf)))
 
-        if linesearch isa Wolfe && y_cache == x
-            JF .= JF_cache
-        else
-            Jf!(JF, x)
-        end
+        linesearch isa Wolfe && cached_jacobian!(JF, evaluator, x) || Jf!(JF, x)
         if !all(isfinite, JF)
             return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
                                            "Nonfinite Jacobian after the accepted step")
