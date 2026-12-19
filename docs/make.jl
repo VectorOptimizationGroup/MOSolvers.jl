@@ -36,6 +36,7 @@ makedocs(
             "CondG" => "algorithms/condg.md",
             "ProxGrad" => "algorithms/proxgrad.md",
             "PDFPM" => "algorithms/pdfpm.md",
+            "Direction subproblems" => "algorithms/subproblems.md",
         ],
         "API reference" => "api.md",
         "References" => "references.md",

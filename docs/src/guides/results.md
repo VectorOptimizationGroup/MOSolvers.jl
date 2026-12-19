@@ -61,7 +61,9 @@ CondG and ProxGrad run the initial convergence test even with `max_iter=0` or
 A convergence test completed on the last iteration precedes the callback and
 loop exhaustion. A callback stop or specific failure retains its own cause.
 Time checks occur between operations; they do not interrupt an active evaluator
-or backend call.
+or backend call. HiGHS, however, is limited to the time left of `max_time`; see
+[Direction subproblems](@ref) for the limits of the inner solvers and how their
+exceptions are reported.
 
 The result retains the last fully recorded point if a trial or an operation
 before the next result update fails. A point may have passed the decrease test

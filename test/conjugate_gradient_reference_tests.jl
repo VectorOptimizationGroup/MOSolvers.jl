@@ -13,7 +13,7 @@ const REF_WOLFE = Wolfe(condition=:strong, c_1=1e-4, c_2=0.1, minstep=1e-15, max
 
 ref_eta(::Type{T}, eta) where {T} = eta === nothing ? T(0.99) * (1 - T(REF_WOLFE.c_2)) / (1 + T(REF_WOLFE.c_2)) : T(eta)
 
-steepest(J) = -(J' * MOSolvers.simplex_qp(Symmetric(J * J'))[1])
+steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])
 
 # First trial step: min(max(1/‖v₀‖, 1), maxstep) at k = 0, then αₖ₋₁Θₖ₋₁/Θₖ truncated to
 # [1e-2, min(1e2, maxstep)], the upper bound prevailing.
@@ -168,7 +168,8 @@ wood_g(x) = [400x[1] * (x[1]^2 - x[2]) + 2(x[1] - 1),
 end
 
 # Multiobjective problems: JOS1 (m = 2) and the three-objective problem of the SteepestDescent
-# tests, and seven convex objectives with a nonconvex term (m = 7, subproblem by HiGHS).
+# tests, and seven convex objectives with a nonconvex term (m = 7, subproblem by Wolfe's
+# minimum-norm-point algorithm).
 const D3 = [1.0, 10.0, 100.0]
 const A7 = [[cos(2π * i / 7), sin(2π * i / 7), i / 7] for i in 1:7]
 const W7 = [1.0, 2.0, 0.5, 3.0, 1.5, 0.8, 2.5]
@@ -259,7 +260,7 @@ const CG_STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :ev
 @testset "ConjugateGradient: properties on a seeded net (m = $m)" for m in (1, 2, 3, 7)
     rng = MersenneTwister(20261217 + m)
     n = 5
-    max_iter = m == 7 ? 200 : 2000   # m = 7: HiGHS solves each subproblem
+    max_iter = m == 7 ? 200 : 2000   # m = 7: the limit of the former HiGHS subproblem, kept
     for convex in (true, false), _ in 1:2
         f, Jf = random_problem(rng, n, m, convex)
         x0 = 3randn(rng, n)

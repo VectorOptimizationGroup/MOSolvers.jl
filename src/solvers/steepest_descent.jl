@@ -70,7 +70,8 @@ Create a public `SteepestDescentOptions` configuration object.
 - `stationarity_norm::Symbol = :euclidean`: Measure of stationarity stored in `abs_theta`
   and used by the stopping test. `:euclidean` gives `|θ(x)| = ½‖d(x)‖²`, the optimal
   value of the subproblem of the direction in absolute value; `:max` gives
-  `min ‖Σᵢ γᵢ∇fᵢ(x)‖_∞` over the unit simplex, computed by a linear program. Both vanish
+  `min ‖Σᵢ γᵢ∇fᵢ(x)‖_∞` over the unit simplex, computed by a linear program (HiGHS, limited
+  to the time left of `max_time`). Both vanish
   exactly at Pareto critical points; the direction is the same.
 - `initial_step::Symbol = :unit`: First trial step of each line search. `:unit` is 1;
   `:bb` is the Barzilai–Borwein step `⟨s, s⟩/⟨s, y⟩`, with `s = xₖ - xₖ₋₁` and
@@ -134,7 +135,7 @@ nonmonotone line search of Mita, Fukuda and Yamashita.
 
 At `xₖ`, the direction is `d = -JF(xₖ)ᵀγ`, where `γ` minimizes `½‖JF(xₖ)ᵀγ‖²` over the
 unit simplex (the dual of the subproblem of Fliege and Svaiter; exact for up to six
-objectives, HiGHS beyond). A step `α` is accepted when, for every objective,
+objectives, Wolfe's minimum-norm-point algorithm beyond). A step `α` is accepted when, for every objective,
 `fᵢ(xₖ + αd) ≤ Rᵢ + c₁α∇fᵢ(xₖ)ᵀd`, where `R` is the componentwise maximum of `F` over the
 last `min(k, memory) + 1` iterates.
 
@@ -252,7 +253,7 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         γ, success, message = steepest_descent_direction!(d, JF)
         value = dot(d, d) / 2
         if success && options.stationarity_norm === :max
-            value, success, message = max_norm_measure(JF)
+            value, success, message = max_norm_measure(JF; max_time=_subproblem_time_limit(options.max_time, total_start_time))
         end
         result.subproblem_time += time() - start_subproblem_time
         return γ, value, success, message

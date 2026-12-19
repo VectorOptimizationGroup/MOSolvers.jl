@@ -3,13 +3,18 @@
 # With the Jacobian JF (m × n, row i = ∇f_i(x)'), the steepest descent direction is
 # d = -JF'γ, where γ minimizes ½‖JF'γ‖² over the unit simplex (the dual of problem (2)
 # of Fliege and Svaiter). The optimal value of (2) is θ = -½‖d‖².
+#
+# m ≤ 6: closed form (m = 2) or enumeration of the faces of the simplex, from M = JF·JF'.
+# m ≥ 7: Wolfe's minimum-norm-point algorithm on the rows of JF (min_norm_point.jl), which
+# does not form M.
 
 """
     simplex_qp(M::AbstractMatrix{T}) -> (γ, success, message)
 
 Minimize `½ γ'Mγ` over the unit simplex for a symmetric positive semidefinite `M`
-of order `m`. Exact for `m ≤ 6` (closed form for `m = 2`, enumeration of the faces
-otherwise); HiGHS for `m ≥ 7`.
+of order `m ≤ 6`: closed form for `m = 2`, enumeration of the faces otherwise. For
+`m ≥ 7`, use [`steepest_descent_weights`](@ref), which works on the Jacobian; here it
+throws an `ArgumentError`.
 """
 function simplex_qp(M::AbstractMatrix{T}) where {T<:AbstractFloat}
     m = size(M, 1)
@@ -17,7 +22,7 @@ function simplex_qp(M::AbstractMatrix{T}) where {T<:AbstractFloat}
     m == 1 && return [one(T)], true, ""
     m == 2 && return _simplex_qp_two(M), true, ""
     m <= 6 && return _simplex_qp_faces(M), true, ""
-    return _simplex_qp_highs(M)
+    throw(ArgumentError("simplex_qp takes m ≤ 6; for m = $m use steepest_descent_weights(JF)"))
 end
 
 # Minimizer of q(t) = ½‖t g₁ + (1 - t) g₂‖² on [0, 1], with M = Gram matrix of g₁, g₂.
@@ -71,20 +76,24 @@ function _simplex_qp_faces(M::AbstractMatrix{T}) where {T}
     return best
 end
 
-function _simplex_qp_highs(M::AbstractMatrix{T}) where {T}
-    m = size(M, 1)
-    model = Model(HiGHS.Optimizer)
-    set_silent(model)
-    @variable(model, γ[1:m] >= 0)
-    @constraint(model, sum(γ) == 1)
-    Mf = Float64.((M .+ M') ./ 2)
-    @objective(model, Min, 0.5 * sum(Mf[i, l] * γ[i] * γ[l] for i in 1:m, l in 1:m))
-    optimize!(model)
-    if !is_solved_and_feasible(model)
-        return fill(T(NaN), m), false, "HiGHS: $(termination_status(model))"
-    end
-    γv = max.(T.(value.(γ)), zero(T))
-    return γv ./ sum(γv), true, ""
+"""
+    steepest_descent_weights(JF; max_iter=50m + 100) -> (γ, success, message)
+
+Weights `γ` of the steepest descent direction `d = -JF'γ`: a minimizer of `½‖JF'γ‖²` over the
+unit simplex. For `m ≤ 6`, [`simplex_qp`](@ref) on `JF·JF'` (exact); for `m ≥ 7`, Wolfe's
+minimum-norm-point algorithm ([`min_norm_point!`](@ref)) on the rows of `JF`, with at most
+`max_iter` major cycles. On failure (`success == false`), `γ` is filled with `NaN` and
+`message` gives the cause.
+"""
+function steepest_descent_weights(JF::AbstractMatrix{T}; max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
+    m, n = size(JF)
+    m <= 6 && return simplex_qp(Symmetric(JF * JF'))
+    γ = Vector{T}(undef, m)
+    status, iterations = min_norm_point!(γ, MinNormPointWorkspace{T}(m, n), JF; max_iter)
+    status in (:optimal, :stalled) && return γ, true, ""
+    status === :max_iter &&
+        return γ, false, "minimum-norm point (Wolfe): no solution in $iterations major cycles"
+    return γ, false, "minimum-norm point (Wolfe): nonfinite Jacobian or weights"
 end
 
 """
@@ -94,7 +103,7 @@ Write the steepest descent direction `d = -JF'γ` and return the weights `γ`.
 `abs(θ) = ½‖d‖²` is the optimal value of problem (2) of Fliege and Svaiter in absolute value.
 """
 function steepest_descent_direction!(d::AbstractVector{T}, JF::AbstractMatrix{T}) where {T<:AbstractFloat}
-    γ, success, message = simplex_qp(Symmetric(JF * JF'))
+    γ, success, message = steepest_descent_weights(JF)
     success || return γ, false, message
     mul!(d, JF', γ)
     d .*= -one(T)
@@ -102,32 +111,46 @@ function steepest_descent_direction!(d::AbstractVector{T}, JF::AbstractMatrix{T}
 end
 
 """
-    max_norm_measure(JF) -> (value, success, message)
+    max_norm_measure(JF; max_time=Inf, max_iter=10_000) -> (value, success, message)
 
 `min ‖JF'γ‖_∞` over the unit simplex, by a linear program (HiGHS); for one objective,
 `‖∇f(x)‖_∞`. It is zero exactly at Pareto critical points and equals `-β(x)`, the optimal
 value of problem (5) of Fliege and Svaiter with the constraint `‖v‖₁ ≤ 1`.
+
+HiGHS runs with a time limit of `max_time` seconds (none when `Inf`) and at most `max_iter`
+simplex or interior-point iterations. A `JF` with a value that is not finite, an exception
+thrown by HiGHS or JuMP, and any status other than optimal give `success == false`, with
+`value = NaN` and the cause in `message`.
 """
-function max_norm_measure(JF::AbstractMatrix{T}) where {T<:AbstractFloat}
+function max_norm_measure(JF::AbstractMatrix{T}; max_time::Real = Inf, max_iter::Integer = 10_000) where {T<:AbstractFloat}
     m, n = size(JF)
+    all(isfinite, JF) || return T(NaN), false, "Invalid input: nonfinite Jacobian"
     m == 1 && return norm(view(JF, 1, :), Inf), true, ""
-    model = Model(HiGHS.Optimizer)
-    set_silent(model)
-    @variable(model, γ[1:m] >= 0)
-    @variable(model, t)
-    @constraint(model, sum(γ) == 1)
-    J = Float64.(JF)
-    for j in 1:n
-        e = sum(J[i, j] * γ[i] for i in 1:m)
-        @constraint(model, e <= t)
-        @constraint(model, -e <= t)
+    try
+        model = Model(HiGHS.Optimizer)
+        set_silent(model)
+        isfinite(max_time) && set_time_limit_sec(model, max(Float64(max_time), 0.0))
+        set_attribute(model, "simplex_iteration_limit", Int(max_iter))
+        set_attribute(model, "ipm_iteration_limit", Int(max_iter))
+        @variable(model, γ[1:m] >= 0)
+        @variable(model, t)
+        @constraint(model, sum(γ) == 1)
+        J = Float64.(JF)
+        for j in 1:n
+            e = sum(J[i, j] * γ[i] for i in 1:m)
+            @constraint(model, e <= t)
+            @constraint(model, -e <= t)
+        end
+        @objective(model, Min, t)
+        optimize!(model)
+        if !is_solved_and_feasible(model)
+            return T(NaN), false, "HiGHS: $(termination_status(model))"
+        end
+        γv = max.(T.(value.(γ)), zero(T))
+        γv ./= sum(γv)
+        return norm(JF' * γv, Inf), true, ""
+    catch e
+        e isa InterruptException && rethrow()
+        return T(NaN), false, "HiGHS: exception " * _exception_summary(e)
     end
-    @objective(model, Min, t)
-    optimize!(model)
-    if !is_solved_and_feasible(model)
-        return T(NaN), false, "HiGHS: $(termination_status(model))"
-    end
-    γv = max.(T.(value.(γ)), zero(T))
-    γv ./= sum(γv)
-    return norm(JF' * γv, Inf), true, ""
 end

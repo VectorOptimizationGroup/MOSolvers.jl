@@ -15,6 +15,7 @@ using Test
     include("linesearch_interface_tests.jl")
     include("callback_contract_tests.jl")
     include("steepest_descent_subproblem_tests.jl")
+    include("min_norm_point_tests.jl")
     include("steepest_descent_tests.jl")
     include("steepest_descent_wolfe_tests.jl")
     include("conjugate_gradient_tests.jl")

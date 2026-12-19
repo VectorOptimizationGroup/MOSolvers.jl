@@ -403,3 +403,19 @@ function noop_callback(args...)
     # Does nothing
     return nothing
 end
+
+# Type and first line of an exception, for the message of a failed subproblem.
+function _exception_summary(e)
+    text = sprint(showerror, e)
+    line = first(split(text, '\n'))
+    return string(nameof(typeof(e)), ": ", length(line) > 200 ? first(line, 200) * "…" : line)
+end
+
+# Time limit of a subproblem solver: the time left of the outer `max_time`, measured from
+# `start_time`, and at most `cap`. When no time is left, `cap`: the subproblem keeps its own
+# limits (iterations, and `cap` if finite), the initial test still runs, and the solver reports
+# `:max_time` at its next check.
+function _subproblem_time_limit(max_time::Real, start_time::Real, cap::Real = Inf)
+    left = max_time - (time() - start_time)
+    return left > 0 ? min(cap, left) : cap
+end

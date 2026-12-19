@@ -31,7 +31,8 @@ The epigraph must be polyhedral (HiGHS solves a linear program). For `RobustTerm
 # Keywords
 - `tol::Real`: Feasibility tolerances of HiGHS, at least `1e-10`, the smallest it accepts.
 - `max_iter::Integer`: Maximum number of iterations.
-- `max_time::Real`: Maximum execution time.
+- `max_time::Real`: Time limit of HiGHS, in seconds (`CondG` passes the time left of its
+  `max_time`, at most 5).
 - `verbose::Integer`: Verbosity level.
 - `solver_cache::Union{Nothing, Model}`: Reusable JuMP model.
 - `presolve::String`: HiGHS presolve option ("on", "off", "auto").
@@ -123,8 +124,14 @@ function subproblem_condg(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abstra
     # -----------------------
     # Solve & status handling
     # -----------------------
-    optimize!(model)
-    status = termination_status(model)
+    # An exception of HiGHS or JuMP (e.g. data HiGHS refuses) is a failure of the subproblem.
+    status = try
+        optimize!(model)
+        termination_status(model)
+    catch e
+        e isa InterruptException && rethrow()
+        return convert(T, NaN), [T(NaN) for _ in Iu], false, "HiGHS: exception " * _exception_summary(e)
+    end
 
     if status in (MOI.OPTIMAL, MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
         tau_val = convert(T, value(tau))

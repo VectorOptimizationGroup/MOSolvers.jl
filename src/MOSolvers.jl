@@ -46,6 +46,7 @@ module MOSolvers
     include("subproblems/subproblem_condg.jl")
     include("subproblems/subproblem_proxgrad.jl")
     include("subproblems/subproblem_pdfpm.jl")
+    include("subproblems/min_norm_point.jl")
     include("subproblems/subproblem_steepest_descent.jl")
 
     # Include solvers

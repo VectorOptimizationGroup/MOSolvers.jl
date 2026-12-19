@@ -61,8 +61,27 @@
   `CondG` and `ProxGrad` reject `Wolfe` with an `ArgumentError`; the `BackTracking` default of
   every solver is unchanged.
 
+### Changed
+
+- `SteepestDescent` and `ConjugateGradient` with `m ≥ 7` objectives: the weights of the steepest
+  descent direction come from Wolfe's minimum-norm-point algorithm (Wolfe, 1976), written in Julia
+  in the element type of `x0`, instead of a quadratic program solved by HiGHS. Results with
+  `m ≥ 7` may change at the rounding level; with `m ≤ 6` they are unchanged bit for bit. If the
+  algorithm finds no solution within its limit of major cycles, the solver stops with
+  `:subproblem_failure`. The internal `simplex_qp` now takes only `m ≤ 6` (`ArgumentError`
+  otherwise); the internal `steepest_descent_weights(JF)` chooses between the two.
+- HiGHS is limited to the time left of `max_time`: in the measure of `stationarity_norm = :max`
+  (also limited to 10 000 iterations) and in the CondG subproblem (at most 5 s, the former
+  limit). With no time left, each keeps its own limits, so the initial test still runs with
+  `max_time = 0`.
+
 ### Fixed
 
+- An exception thrown inside HiGHS (CondG subproblem, `stationarity_norm = :max`) or Ipopt
+  (ProxGrad and PDFPM subproblems) stops the solver with `:subproblem_failure` and a message
+  with `"HiGHS: exception "` or `"Ipopt: exception "`, the type of the exception and the first
+  line of its message, instead of propagating it. An `InterruptException` still propagates.
+  ProxGrad and PDFPM are otherwise unchanged.
 - CondG and ProxGrad use the current API of MultiObjectiveLineSearches (`main`, `d191add` or
   later). Installs resolve its `main` branch, whose API changed under the same version 0.1.0,
   so the former calls failed with a `MethodError` on the first line search.

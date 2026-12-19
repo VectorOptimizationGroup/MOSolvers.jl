@@ -15,7 +15,7 @@ three_cg = (x -> [dot(Dcg, (x .- 1) .^ 2), dot(reverse(Dcg), x .^ 2), sum(abs2, 
 rosenbrock_cg = (x -> [100(x[2] - x[1]^2)^2 + (1 - x[1])^2],
                  x -> [-400x[1] * (x[2] - x[1]^2) - 2(1 - x[1]) 200(x[2] - x[1]^2)], [-1.2, 1.0])
 quiet_cg(; kw...) = ConjugateGradient_options(; verbose=0, kw...)
-steepest(J) = -(J' * MOSolvers.simplex_qp(Symmetric(J * J'))[1])
+steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])
 
 # The first line search of a run, called directly: d = v(x0), α₀ = min(max(1/‖v‖, 1), maxstep).
 function first_search(f, Jf, x0::AbstractVector{T}, spec) where {T}

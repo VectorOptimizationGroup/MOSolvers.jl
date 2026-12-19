@@ -5,14 +5,14 @@ using Test
 
 @testset "Steepest descent: weights of the direction" begin
     # KKT of min ½γ'Mγ over the simplex: with g = Mγ and λ = γ'Mγ, g ≥ λ, with equality where γ_i > 0.
-    # m = 2 uses the closed form, 3 ≤ m ≤ 6 the faces, m ≥ 7 HiGHS.
+    # m = 2 uses the closed form, 3 ≤ m ≤ 6 the faces, m ≥ 7 Wolfe's minimum-norm point.
     rng = MersenneTwister(20261128)
     for m in 1:8, n in (1, 10)
         G = randn(rng, m, n)
         m > 1 && (G[2, :] .= G[1, :])  # repeated gradient: singular face systems
         M = Symmetric(G * G')
-        γ, success, _ = MOSolvers.simplex_qp(M)
-        g, λ, tol = M * γ, dot(γ, M * γ), (m <= 6 ? 1e-10 : 1e-6) * (1 + norm(M))
+        γ, success, _ = MOSolvers.steepest_descent_weights(G)
+        g, λ, tol = M * γ, dot(γ, M * γ), 1e-10 * (1 + norm(M))
         @test success && all(γ .>= 0) && sum(γ) ≈ 1
         @test all(g .>= λ - tol) && all(γ .* abs.(g .- λ) .<= tol)
     end

@@ -9,7 +9,7 @@ function steepest_descent_reference(f, Jf, x0; opt_tol, bb, M, norm_kind)
     history, xp, Jp = [F], nothing, nothing
     while true
         J = Jf(x); nJ += 1
-        γ = MOSolvers.simplex_qp(Symmetric(J * J'))[1]
+        γ = MOSolvers.steepest_descent_weights(J)[1]
         d = -(J' * γ)
         θ = norm_kind === :euclidean ? dot(d, d) / 2 : MOSolvers.max_norm_measure(J)[1]
         θ < opt_tol && return (; x, iter, nf, nJ)

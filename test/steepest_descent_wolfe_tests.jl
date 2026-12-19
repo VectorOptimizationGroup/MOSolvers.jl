@@ -15,7 +15,7 @@ function steepest_descent_wolfe_reference(f, Jf, x0::AbstractVector{T}; opt_tol,
     xp, Jp = nothing, nothing
     while true
         J = Jf(x); nJ += 1
-        γ = MOSolvers.simplex_qp(Symmetric(J * J'))[1]
+        γ = MOSolvers.steepest_descent_weights(J)[1]
         d = -(J' * γ)
         dot(d, d) / 2 < opt_tol && return (; x, iter, nf, nJ, status=:converged)
         slopes, t = J * d, one(T)
@@ -89,7 +89,7 @@ bh_J(x) = reshape([dfb(x[1]), dfh(x[1])], 2, 1)
     for condition in (:strong, :standard)
         # The search alone: a warning with alpha = 0.
         J = bh_J(x0)
-        d = -(J' * MOSolvers.simplex_qp(Symmetric(J * J'))[1])
+        d = -(J' * MOSolvers.steepest_descent_weights(J)[1])
         Fx = bh_f(x0)
         nfev = Ref(0)
         vd!(Fy, Dy, y, dir) = (nfev[] += 1; Fy .= bh_f(y); Dy .= bh_J(y) * dir; nothing)

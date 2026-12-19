@@ -198,7 +198,9 @@ function CondG(evalf::Function, evalJf::Function,
 
     function subproblem(x, JF, h, method::Symbol)
         if method == :condg
-            return subproblem_condg(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
+            # HiGHS time limit: the time left of max_time, at most the former 5 s
+            return subproblem_condg(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose,
+                                    max_time=_subproblem_time_limit(params.max_time, start_time, 5.0))
         elseif method == :proxgrad
             return subproblem_proxgrad(x, JF, h, term, lb_vec, ub_vec; tol=params.subproblem_tol, verbose=params.verbose)
         elseif method == :pdfpm

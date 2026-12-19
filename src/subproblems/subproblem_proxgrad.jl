@@ -114,8 +114,14 @@ function subproblem_proxgrad(x::AbstractVector{T}, Jf::AbstractMatrix{T}, h::Abs
     end
 
     # -- solve --
-    optimize!(model)
-    status = termination_status(model)
+    # An exception of Ipopt or JuMP is a failure of the subproblem.
+    status = try
+        optimize!(model)
+        termination_status(model)
+    catch e
+        e isa InterruptException && rethrow()
+        return convert(T, NaN), [T(NaN) for _ in Iu], false, "Ipopt: exception " * _exception_summary(e)
+    end
 
     if status in (MOI.OPTIMAL, MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
         τ = convert(T, value(tau))

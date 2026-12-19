@@ -281,7 +281,8 @@ vector optimization of Lucambio Pérez and Prudente (SIAM J. Optim., 2018), with
 β of Dai–Yuan and the strong Wolfe line search.
 
 With `f(x, u) = maxᵢ ∇fᵢ(x)ᵀu` and `v(x) = -JF(x)ᵀγ` the steepest descent direction (`γ`
-minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; exact for up to six objectives, HiGHS beyond),
+minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; exact for up to six objectives, Wolfe's
+minimum-norm-point algorithm beyond),
 the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
 
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),
@@ -402,7 +403,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
 
     # v(x) and the stationarity measure at x. `success` is false when the subproblem failed;
     # `usable` says whether it still gave finite weights and v(x), which then restarts the next
-    # direction (never with simplex_qp, whose failures give NaN weights).
+    # direction (never with steepest_descent_weights, whose failures give NaN weights).
     function measure!()
         local γ, success, message, usable, value
         start_subproblem_time = time()
@@ -414,7 +415,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
         usable = all(isfinite, γ) && all(isfinite, state.v)
         value = dot(state.v, state.v) / 2
         if success && options.stationarity_norm === :max
-            value, success, message = max_norm_measure(state.JF)
+            value, success, message = max_norm_measure(state.JF; max_time=_subproblem_time_limit(options.max_time, total_start_time))
             usable &= success
         end
         result.subproblem_time += time() - start_subproblem_time
