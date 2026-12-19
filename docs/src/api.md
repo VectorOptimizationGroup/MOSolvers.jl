@@ -12,6 +12,8 @@ MOSolvers
 MOSolvers.CondG
 MOSolvers.ProxGrad
 MOSolvers.PDFPM
+MOSolvers.SteepestDescent
+MOSolvers.ConjugateGradient
 ```
 
 ## Options
@@ -23,6 +25,10 @@ MOSolvers.PDFPM_options
 MOSolvers.CondGOptions
 MOSolvers.ProxGradOptions
 MOSolvers.PDFPMOptions
+MOSolvers.SteepestDescent_options
+MOSolvers.SteepestDescentOptions
+MOSolvers.ConjugateGradient_options
+MOSolvers.ConjugateGradientOptions
 ```
 
 ## Results
@@ -32,15 +38,15 @@ MOSolvers.OptimResult
 MOSolvers.converged
 ```
 
-## Support-function utilities
+## Convex term
 
 ```@docs
-MOSolvers.SubProblemParams
-MOSolvers.robust_subproblem_params
+MOSolvers.AbstractConvexTerm
+MOSolvers.ncomponents
+MOSolvers.term_value!
+MOSolvers.term_epigraph!
+MOSolvers.RobustTerm
 MOSolvers.h_matrix_diagnostics
-MOSolvers.evalh!
-MOSolvers.clear_evalh_cache!
-MOSolvers.set_evalh_highs_limits!
 ```
 
 ## Line-search configuration
@@ -48,4 +54,10 @@ MOSolvers.set_evalh_highs_limits!
 `BackTracking`, `InitialStatic` and `Wolfe` are provided by
 [MultiObjectiveLineSearches.jl](https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl)
 and exported by MOSolvers. See [Line search](@ref backtracking) for their use
-with CondG, ProxGrad and SteepestDescent; `Wolfe` is accepted only by SteepestDescent.
+with CondG, ProxGrad and SteepestDescent; `Wolfe` is accepted only by SteepestDescent
+and ConjugateGradient.
+
+```@docs
+MOSolvers.STEEPEST_DESCENT_LINESEARCH
+MOSolvers.CONJUGATE_GRADIENT_LINESEARCH
+```

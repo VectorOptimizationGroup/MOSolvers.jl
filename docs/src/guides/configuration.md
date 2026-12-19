@@ -10,7 +10,6 @@ Each method has an options constructor: [`CondG_options`](@ref),
 | `verbose` | `1` | `0` suppresses solver progress and termination summaries |
 | `print_interval` | `1` | Number of iterations between progress rows |
 | `store_level` | `:none` | Traces kept in the result: `:none`, `:low`, `:medium`, or `:high` |
-| `max_cond_A` | `1e8` | Largest accepted ``\kappa_2(\tilde A_j)`` when `delta > 0` |
 | `subproblem_tol` | `sqrt(eps(T))` | Tolerance of the subproblem solver (Ipopt; in CondG, HiGHS, which is limited to at least `1e-10`), for the element type `T` of `x0` |
 
 CondG and ProxGrad add `opt_tol` (default `1e-4`), the strict tolerance on the

@@ -4,8 +4,8 @@
 multiobjective optimization [Assuncao2025Generalized](@cite).
 
 ```julia
-result = CondG(evalf, evalJf, A, delta, x0, CondG_options();
-               lb=lower, ub=upper, linesearch=BackTracking())
+result = CondG(evalf, evalJf, x0, CondG_options();
+               h=nothing, lb=lower, ub=upper, linesearch=BackTracking())
 ```
 
 The method solves a direction subproblem with HiGHS and searches along

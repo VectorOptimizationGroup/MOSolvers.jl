@@ -17,8 +17,8 @@ julia> f(x) = [x[1]^2, (x[1] - 2)^2];
 
 julia> Jf(x) = reshape([2x[1], 2(x[1] - 2)], 2, 1);
 
-julia> result = CondG(f, Jf, [ones(1, 1), ones(1, 1)], 0.0, [3.0],
-           CondG_options(verbose=0); lb=[-3.0], ub=[3.0], linesearch=search);
+julia> result = CondG(f, Jf, [3.0], CondG_options(verbose=0);
+           lb=[-3.0], ub=[3.0], linesearch=search);
 
 julia> converged(result)
 true

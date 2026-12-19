@@ -4,8 +4,8 @@
 multiobjective optimization [Amaral2025PartiallyDerivativeFree](@cite).
 
 ```julia
-result = PDFPM(evalf, A, delta, x0, PDFPM_options();
-               evalJf=evalJf, lb=lower, ub=upper)
+result = PDFPM(evalf, x0, PDFPM_options();
+               evalJf=evalJf, h=nothing, lb=lower, ub=upper)
 ```
 
 The method constructs quadratic component models, solves their proximal

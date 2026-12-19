@@ -4,9 +4,9 @@
 optimization [Tanabe2019Proximal](@cite).
 
 ```julia
-result = ProxGrad(evalf, evalJf, A, delta, x0,
+result = ProxGrad(evalf, evalJf, x0,
                   ProxGrad_options(mu=1.0);
-                  lb=lower, ub=upper, linesearch=BackTracking())
+                  h=nothing, lb=lower, ub=upper, linesearch=BackTracking())
 ```
 
 The method solves a proximal direction subproblem with Ipopt and searches
