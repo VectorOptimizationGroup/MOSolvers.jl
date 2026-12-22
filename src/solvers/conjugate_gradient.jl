@@ -288,7 +288,7 @@ the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),
 
 and `xₖ₊₁ = xₖ + αₖdₖ`, where `αₖ` satisfies the strong Wolfe conditions. The first trial step
-is `min(max(1/‖v(x₀)‖, 1), maxstep)` in the first iteration and
+is `min(max(1/‖d₀‖, 1), maxstep)` in the first iteration and
 `αₖ₋₁·f(xₖ₋₁, dₖ₋₁)/f(xₖ, dₖ)` afterwards, truncated to
 `[initial_step_min, min(initial_step_max, maxstep)]` (the upper bound prevails).
 
@@ -296,6 +296,12 @@ The direction restarts (`dₖ = v(xₖ)`) after a line-search warning, when β i
 negative or has a denominator that is not positive, and when the conjugate direction is not a
 descent direction (`f(xₖ, dₖ) ≥ 0` or nonfinite slopes); `result.n_restarts` counts these
 iterations.
+
+When `v(xₖ)` itself fails that test, which happens in floating point when some gradient is
+many orders of magnitude larger than `‖v(xₖ)‖`, the direction is the steepest descent direction
+of the objectives scaled by `1/max(1, ‖∇fᵢ(xₖ)‖∞)`, a descent direction for every objective;
+it counts as a restart after the first iteration. The run stops with `:numerical_failure` only
+if that direction fails the test too. `abs_theta` and the stopping test always use `v(x)`.
 
 # Arguments
 - `evalf::Function`: Evaluate the objectives, `evalf(x)` returns a vector of length `m`.
@@ -322,8 +328,8 @@ The run stops with `status = :optimality_tolerance` when `abs_theta < opt_tol` (
 `stationarity_norm`) or when `v(x)` is zero. Other statuses: `:max_iter`, `:max_time`,
 `:callback`, `:evaluation_failure` (an evaluation failed during the line search),
 `:subproblem_failure` (the subproblem gave no direction), `:line_search_failure` (the search
-failed, or a warning returned `x` itself) and `:numerical_failure` (nonfinite values or `v(x)`
-not a descent direction). `n_f_evals` and `n_Jf_evals` count every evaluation of `F` and of `JF`:
+failed, or a warning returned `x` itself) and `:numerical_failure` (nonfinite values, or neither `v(x)`
+nor the scaled direction above is a descent direction). `n_f_evals` and `n_Jf_evals` count every evaluation of `F` and of `JF`:
 one per line-search trial plus the initial one each.
 
 # Returns
@@ -445,14 +451,21 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
 
         first_iteration = iter == 1
         kind = _conjugate_direction!(state, rule, first_iteration)
-        kind === :not_descent && return _finalize_optimization!(result, options, total_start_time,
-                                                                :numerical_failure, "v(x) is not a descent direction")
+        if kind === :not_descent
+            # v(x) may fail the test only by rounding when the gradients are badly scaled; then the
+            # direction of the scaled objectives restarts the method (_scaled_descent_direction!).
+            _scaled_descent_direction!(state.d, state.slopes, state.JF) ||
+                return _finalize_optimization!(result, options, total_start_time,
+                                               :numerical_failure, "v(x) is not a descent direction")
+            state.restart = true
+            kind = first_iteration ? :first : :restart
+        end
         kind === :restart && (result.n_restarts += 1)
         _direction_test(rule, state) === :accept || error("Direction test not implemented for $(typeof(rule)).")
         theta_dir = maximum(state.slopes)
 
         alpha0 = if first_iteration
-            min(max(inv(norm(state.v)), one(T)), maxstep)
+            min(max(inv(norm(state.d)), one(T)), maxstep)
         else
             min(max(state.alpha_prev * state.theta_dir_prev / theta_dir, options.initial_step_min),
                 options.initial_step_max, maxstep)

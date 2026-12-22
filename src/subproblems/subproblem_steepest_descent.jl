@@ -110,6 +110,44 @@ function steepest_descent_direction!(d::AbstractVector{T}, JF::AbstractMatrix{T}
     return γ, true, ""
 end
 
+# Descent safeguard for badly scaled Jacobians.
+#
+# In exact arithmetic v = -JF'γ satisfies ∇f_i'v ≤ -‖v‖² for every i. The computed v carries
+# an error of order eps·Σ_j γ_j‖∇f_j‖, so the computed slope ∇f_i'v is uncertain by about
+# eps·‖∇f_i‖·Σ_j γ_j‖∇f_j‖. When some ‖∇f_i‖ is many orders of magnitude above ‖v‖ (for
+# example F(x) ~ 1e30 next to objectives of order one), that uncertainty exceeds ‖v‖² and the
+# sign of the slope is decided by rounding, although the weights γ are exact.
+#
+# Fallback: the steepest descent direction w of the scaled objectives f_i/s_i, with
+# s_i = max(1, ‖∇f_i(x)‖_∞). In exact arithmetic ∇f_i'w = s_i·(∇f_i/s_i)'w ≤ -s_i‖w‖² < 0,
+# so w is a descent direction for every objective, and the scaled gradients have entries of
+# magnitude at most one, which keeps the rounding error of the slopes below that margin unless
+# w itself is negligible. The factors are those of the objective scaling (`scaleF`) of the
+# reference code of the conjugate gradient methods of Lucambio Pérez and Prudente (CGMOP,
+# `scalefactor.f90`), without its lower bound 1e-8 on 1/s_i and computed at the current point;
+# here they only replace a direction that fails the descent test, so every run in which v(x)
+# passes the test is unchanged.
+
+"""
+    _scaled_descent_direction!(d, slopes, JF) -> Bool
+
+Overwrite `d` with the steepest descent direction of the objectives scaled by
+`1/max(1, ‖∇fᵢ(x)‖∞)` and `slopes` with `JF·d`. Return `true` when every slope is finite and
+negative. Used only when `v(x)` fails that test (see the comment above).
+"""
+function _scaled_descent_direction!(d::AbstractVector{T}, slopes::AbstractVector{T},
+                                    JF::AbstractMatrix{T}) where {T<:AbstractFloat}
+    all(isfinite, JF) || return false
+    scaled = similar(JF)
+    for i in axes(JF, 1)
+        scaled[i, :] .= view(JF, i, :) ./ max(one(T), norm(view(JF, i, :), Inf))
+    end
+    _, success, _ = steepest_descent_direction!(d, scaled)
+    success || return false
+    mul!(slopes, JF, d)
+    return all(isfinite, slopes) && maximum(slopes) < zero(T)
+end
+
 """
     max_norm_measure(JF; max_time=Inf, max_iter=10_000) -> (value, success, message)
 
