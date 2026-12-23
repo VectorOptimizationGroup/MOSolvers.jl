@@ -43,4 +43,4 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 test = ["Test", "Random"]
 
 [sources]
-MultiObjectiveLineSearches = {url = "https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl"}
+MultiObjectiveLineSearches = {url = "https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl", rev = "3ae0da912b120693710747496b0a158b401c2010"}
