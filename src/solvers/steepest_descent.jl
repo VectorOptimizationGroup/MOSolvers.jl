@@ -253,6 +253,7 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
 
     # Direction and stationarity measure at x
     function measure!()
+        local γ, success, message, value
         start_subproblem_time = time()
         γ, success, message = steepest_descent_direction!(d, JF)
         value = dot(d, d) / 2
