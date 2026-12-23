@@ -407,17 +407,12 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
                                        "Nonfinite initial objective or Jacobian")
     end
 
-    # v(x) and the stationarity measure at x. `success` is false when the subproblem failed;
-    # `usable` says whether it still gave finite weights and v(x), which then restarts the next
-    # direction (never with steepest_descent_weights, whose failures give NaN weights).
+    # v(x) and the stationarity measure at x. `usable` is false when a subproblem failed or v(x)
+    # is not finite.
     function measure!()
         local γ, success, message, usable, value
         start_subproblem_time = time()
         γ, success, message = steepest_descent_direction!(state.v, state.JF)
-        if !success && all(isfinite, γ)
-            mul!(state.v, state.JF', γ)
-            state.v .*= -one(T)
-        end
         usable = all(isfinite, γ) && all(isfinite, state.v)
         value = dot(state.v, state.v) / 2
         if success && options.stationarity_norm === :max
@@ -425,23 +420,23 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
             usable &= success
         end
         result.subproblem_time += time() - start_subproblem_time
-        return value, success, usable, message
+        return value, usable, message
     end
     subproblem_failure(message) =
         _finalize_optimization!(result, options, total_start_time, :subproblem_failure,
                                 "The subproblem of ConjugateGradient failed: " * message)
 
-    abs_theta, success, usable, message = measure!()
+    abs_theta, usable, message = measure!()
     usable || return subproblem_failure(message)
     update!(result, x=state.x, Fval=state.Fx, abs_theta=abs_theta, norm_progress=T(NaN),
             store_level=options.store_level)
     result.F_init .= state.Fx
     options.verbose > 0 && print_table(result)
-    if success && (result.abs_theta < options.opt_tol || iszero(state.v))
+    if result.abs_theta < options.opt_tol || iszero(state.v)
         return _finalize_optimization!(result, options, total_start_time, :optimality_tolerance,
                                        "Solution found at initial point with |θ| < $(options.opt_tol)")
     end
-    state.restart = !success
+    state.restart = false
 
     for iter in 1:options.max_iter
         if time() - total_start_time >= options.max_time
@@ -498,9 +493,9 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
                                            "Nonfinite Jacobian after the accepted step")
         end
 
-        abs_theta, success, usable, message = measure!()
+        abs_theta, usable, message = measure!()
         usable || return subproblem_failure(message)
-        state.restart = warning || !success
+        state.restart = warning
         update!(result, x=state.x, Fval=state.Fx, abs_theta=abs_theta, norm_progress=norm_progress, iter=iter,
                 store_level=options.store_level)
 
@@ -508,11 +503,11 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
             print_table(result)
         end
 
-        if success && result.abs_theta < options.opt_tol
+        if result.abs_theta < options.opt_tol
             return _finalize_optimization!(result, options, total_start_time, :optimality_tolerance,
                                            "The solution was found using |θ| < $(options.opt_tol)")
         end
-        if success && iszero(state.v)
+        if iszero(state.v)
             return _finalize_optimization!(result, options, total_start_time, :optimality_tolerance,
                                            "The steepest descent direction is zero: x is Pareto critical")
         end
