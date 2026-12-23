@@ -234,6 +234,8 @@ end
     @test r.status === :evaluation_failure && r.n_f_evals == 2 && r.n_Jf_evals == 2
     nonfinite(x) = x[1] > 1.5 ? [NaN] : [(x[1] - 1)^2]
     r = ConjugateGradient(nonfinite, Jf, [0.0], quiet_cg())
+    @test r.status === :optimality_tolerance && r.iter == 1 && r.x ≈ [1.0] && r.n_f_evals == 3
+    r = ConjugateGradient(x -> x[1] > 0 ? [NaN] : [1.0], Jf, [0.0], quiet_cg())
     @test r.status === :line_search_failure && startswith(r.message, "Line search failed")
 end
 
