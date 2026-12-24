@@ -8,7 +8,8 @@ A package for Multi-Objective Optimization using descent methods.
 - [`ProxGrad`]: Proximal Gradient Method.
 - [`PDFPM`]: Partially Derivative-Free Proximal Method.
 - [`SteepestDescent`]: Multiobjective steepest descent method.
-- [`ConjugateGradient`]: Nonlinear conjugate gradient method (β of Dai–Yuan).
+- [`ConjugateGradient`]: Nonlinear conjugate gradient method (β of Dai–Yuan, conjugate descent
+  or modified Dai–Yuan).
 
 # Convex term
 `CondG`, `ProxGrad` and `PDFPM` minimize `F = f + h` over the box `lb ≤ x ≤ ub`; the keyword `h`

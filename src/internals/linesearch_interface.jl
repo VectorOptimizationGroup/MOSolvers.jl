@@ -127,15 +127,15 @@ end
     check_conjugate_gradient_linesearch(linesearch, params)
 
 Reject, before any evaluation, a line search that ConjugateGradient cannot use: not a `Wolfe`
-(`BackTracking` does not give the directional derivatives at the accepted point that β of
-Dai–Yuan needs), a `Wolfe` with `condition = :standard`, or one whose `minstep` exceeds
+(`BackTracking` gives neither the strong Wolfe conditions nor the directional derivatives at
+the accepted point that the β rules need), a `Wolfe` with `condition = :standard`, or one whose `minstep` exceeds
 `params.initial_step_min` or 1 in the element type of `params` (every initial step of the
 solver is then in `[minstep, maxstep]`).
 """
 function check_conjugate_gradient_linesearch(linesearch::Wolfe, params)
     T = typeof(params.initial_step_min)
     linesearch.condition === :strong ||
-        throw(ArgumentError("ConjugateGradient with `beta = :DY` requires the strong Wolfe conditions: " *
+        throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the strong Wolfe conditions: " *
                             "use `Wolfe(condition = :strong)`."))
     T(linesearch.minstep) <= min(params.initial_step_min, one(T)) ||
         throw(ArgumentError("The `minstep` of `linesearch` must not exceed `initial_step_min` nor 1."))
@@ -143,8 +143,9 @@ function check_conjugate_gradient_linesearch(linesearch::Wolfe, params)
 end
 
 check_conjugate_gradient_linesearch(::BackTracking, params) =
-    throw(ArgumentError("ConjugateGradient requires `Wolfe`: β of Dai–Yuan needs the directional " *
-                        "derivatives at the accepted point, which `BackTracking` does not compute."))
+    throw(ArgumentError("ConjugateGradient requires `Wolfe`: the β rules need the strong Wolfe conditions " *
+                        "and the directional derivatives at the accepted point, which `BackTracking` " *
+                        "does not give."))
 
 check_conjugate_gradient_linesearch(linesearch, params) =
     throw(ArgumentError("Unsupported line-search specification of type $(typeof(linesearch))."))

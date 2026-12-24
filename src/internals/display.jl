@@ -204,13 +204,19 @@ function _global_header_pairs(options::ConjugateGradientParams, n::Int, m::Int)
 end
 
 function _solver_header_pairs(options::ConjugateGradientParams)
-    eta = options.beta_factor === nothing ? "0.99(1-σ)/(1+σ)" : @sprintf("%.2e", options.beta_factor)
+    parameter = if options.beta === :mDY
+        "Beta Parameter (τ)" => (options.tau === nothing ? "1.02" : @sprintf("%.2e", options.tau))
+    elseif options.beta_factor !== nothing
+        "Beta Factor (η)" => @sprintf("%.2e", options.beta_factor)
+    else
+        "Beta Factor (η)" => (options.beta === :CD ? "0.99(1-σ)" : "0.99(1-σ)/(1+σ)")
+    end
     return Pair{String,String}[
         "Optimality Tol" => @sprintf("%.2e", options.opt_tol),
         "Store Level" => string(options.store_level),
         "Stationarity Norm" => string(options.stationarity_norm),
         "Beta (β)" => string(options.beta),
-        "Beta Factor (η)" => eta,
+        parameter,
         "Initial Step" => @sprintf("[%.0e, %.0e]", options.initial_step_min, options.initial_step_max),
     ]
 end

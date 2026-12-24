@@ -21,12 +21,13 @@ Base.@kwdef struct ConjugateGradientOptions
     initial_step_min::Real = 1e-2
     initial_step_max::Real = 1e2
     first_step::Symbol = :inverse_norm
+    tau::Union{Nothing,Real} = nothing
 
     function ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                       stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                      first_step)
+                                      first_step, tau)
         options = new(Int(verbose), Int(max_iter), opt_tol, max_time, Int(print_interval), store_level,
-                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max, first_step)
+                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max, first_step, tau)
         return _validate_conjugate_gradient_options(options)
     end
 end
@@ -36,7 +37,7 @@ end
 
 Parameters of the conjugate gradient solver in the element type `T` of `x0`; see
 [`ConjugateGradient_options`](@ref) for the meaning of each field. `opt_tol` is resolved;
-`beta_factor` stays `nothing` when its default depends on the line search.
+`beta_factor` and `tau` stay `nothing` when the default of the β rule applies.
 """
 struct ConjugateGradientParams{T<:AbstractFloat}
     verbose::Int
@@ -51,10 +52,11 @@ struct ConjugateGradientParams{T<:AbstractFloat}
     initial_step_min::T
     initial_step_max::T
     first_step::Symbol
+    tau::Union{Nothing,T}
 end
 
-# β rules of the conjugate gradient solver; only Dai–Yuan in this version.
-const CONJUGATE_GRADIENT_BETAS = (:DY,)
+# β rules of the conjugate gradient solver: Dai–Yuan, conjugate descent and modified Dai–Yuan.
+const CONJUGATE_GRADIENT_BETAS = (:DY, :CD, :mDY)
 const CONJUGATE_GRADIENT_FIRST_STEPS = (:at_least_one, :inverse_norm)
 
 """
@@ -74,11 +76,15 @@ Create a public `ConjugateGradientOptions` configuration object.
 - `stationarity_norm::Symbol = :euclidean`: Measure of stationarity stored in `abs_theta` and
   used by the stopping test, as in [`SteepestDescent_options`](@ref): `:euclidean` gives
   `½‖v(x)‖²`, `:max` the measure computed by a linear program.
-- `beta::Symbol = :DY`: Rule of the conjugate parameter β; only `:DY` (Dai–Yuan) is available.
-- `beta_factor::Union{Nothing,Real} = nothing`: Factor `η ∈ [0, 1]` of `β = η·β^DY`; `nothing`
-  means `η = 0.99(1 - σ)/(1 + σ)`, with `σ` the `c_2` of the line search (`0.81` with `c_2 = 0.1`).
-  `η = 1` is the pure Dai–Yuan parameter; `η = 0` gives the steepest descent method with the
-  Wolfe line search.
+- `beta::Symbol = :DY`: Rule of the conjugate parameter β: `:DY` (Dai–Yuan), `:CD` (conjugate
+  descent) or `:mDY` (modified Dai–Yuan).
+- `beta_factor::Union{Nothing,Real} = nothing`: Factor `η ∈ [0, 1]` of `β = η·β^DY` and of
+  `β = η·β^CD`. `nothing` means `η = 0.99(1 - σ)/(1 + σ)` with `:DY` and `η = 0.99(1 - σ)` with
+  `:CD`, where `σ` is the `c_2` of the line search (`0.81` and `0.891` with `c_2 = 0.1`).
+  `η = 1` is the parameter without the factor; `η = 0` gives the steepest descent method with the
+  Wolfe line search. It must be `nothing` with `:mDY`.
+- `tau::Union{Nothing,Real} = nothing`: Parameter `τ ≥ 1` of `β^mDY`, accepted only with
+  `beta = :mDY`; `nothing` means `τ = 1.02`. `τ = 1` gives the Dai–Yuan parameter without the factor.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
@@ -91,10 +97,11 @@ Create a public `ConjugateGradientOptions` configuration object.
 """
 function ConjugateGradient_options(; verbose=1, max_iter=10000, opt_tol=nothing, max_time=3600.0, print_interval=1,
                                    store_level=:none, stationarity_norm=:euclidean, beta=:DY, beta_factor=nothing,
-                                   initial_step_min=1e-2, initial_step_max=1e2, first_step=:inverse_norm)
+                                   initial_step_min=1e-2, initial_step_max=1e2, first_step=:inverse_norm,
+                                   tau=nothing)
     return ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                     stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                    first_step)
+                                    first_step, tau)
 end
 
 function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
@@ -108,6 +115,10 @@ function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
     options.beta in CONJUGATE_GRADIENT_BETAS ||
         throw(ArgumentError("`beta` must be one of $(CONJUGATE_GRADIENT_BETAS); got $(repr(options.beta))."))
     _check_beta_factor(options.beta_factor)
+    _check_tau(options.tau)
+    (options.beta === :mDY ? options.beta_factor === nothing : options.tau === nothing) ||
+        throw(ArgumentError("`beta = :mDY` takes `tau` and no `beta_factor`; the other rules take " *
+                            "`beta_factor` and no `tau`."))
     _check_cg_opt_tol(options.opt_tol)
     _check_initial_step_bounds(options.initial_step_min, options.initial_step_max)
     options.first_step in CONJUGATE_GRADIENT_FIRST_STEPS ||
@@ -118,6 +129,10 @@ end
 _check_beta_factor(::Nothing) = nothing
 _check_beta_factor(eta) = zero(eta) <= eta <= one(eta) ? nothing :
     throw(ArgumentError("`beta_factor` must be `nothing` or a real number in [0, 1]."))
+
+_check_tau(::Nothing) = nothing
+_check_tau(tau) = isfinite(tau) && tau >= one(tau) ? nothing :
+    throw(ArgumentError("`tau` must be `nothing` or a finite real number not below 1."))
 
 _check_cg_opt_tol(::Nothing) = nothing
 _check_cg_opt_tol(tol) = isfinite(tol) && tol >= zero(tol) ? nothing :
@@ -135,11 +150,13 @@ function _convert_conjugate_gradient_options(::Type{T}, options::ConjugateGradie
     _check_cg_opt_tol(opt_tol)
     beta_factor = options.beta_factor === nothing ? nothing : T(options.beta_factor)
     _check_beta_factor(beta_factor)
+    tau = options.tau === nothing ? nothing : T(options.tau)
+    _check_tau(tau)
     step_min, step_max = T(options.initial_step_min), T(options.initial_step_max)
     _check_initial_step_bounds(step_min, step_max)
     return ConjugateGradientParams{T}(options.verbose, options.max_iter, opt_tol, Float64(options.max_time),
                                       options.print_interval, options.store_level, options.stationarity_norm,
-                                      options.beta, beta_factor, step_min, step_max, options.first_step)
+                                      options.beta, beta_factor, step_min, step_max, options.first_step, tau)
 end
 
 """
@@ -150,19 +167,35 @@ and `c_2 = 0.1`, steps in `[1e-15, 1e10]`, other options as in `Wolfe()`.
 """
 const CONJUGATE_GRADIENT_LINESEARCH = Wolfe(condition=:strong, c_1=1e-4, c_2=0.1, minstep=1e-15, maxstep=1e10)
 
-# β of Dai–Yuan scaled by η. Other rules (P2–P5) are further subtypes with their own methods of
-# `_conjugate_beta` and `_direction_test`.
+# β of Dai–Yuan scaled by η. Each rule is a type with its own methods of `_conjugate_beta` and
+# `_direction_test`.
 struct _DYRule{T<:AbstractFloat}
     eta::T
 end
 
-"""
-    _conjugate_gradient_rule(params, linesearch) -> _DYRule
+# β of conjugate descent scaled by η.
+struct _CDRule{T<:AbstractFloat}
+    eta::T
+end
 
-β rule of the run: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with `σ = T(linesearch.c_2)`
-when `beta_factor` is `nothing`.
+# β of the modified Dai–Yuan rule, with the parameter τ.
+struct _mDYRule{T<:AbstractFloat}
+    tau::T
+end
+
+"""
+    _conjugate_gradient_rule(params, linesearch) -> rule
+
+β rule of the run, by `params.beta`. `:DY`: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with
+`σ = T(linesearch.c_2)` when `beta_factor` is `nothing`. `:CD`: `η = beta_factor`, or
+`0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`.
 """
 function _conjugate_gradient_rule(params::ConjugateGradientParams{T}, linesearch) where {T}
+    params.beta === :mDY && return _mDYRule{T}(params.tau === nothing ? T(1.02) : params.tau)
+    if params.beta === :CD
+        params.beta_factor === nothing || return _CDRule{T}(params.beta_factor)
+        return _CDRule{T}(T(0.99) * (one(T) - T(linesearch.c_2)))
+    end
     if params.beta_factor === nothing
         sigma = T(linesearch.c_2)
         return _DYRule{T}(T(0.99) * (one(T) - sigma) / (one(T) + sigma))
@@ -186,13 +219,43 @@ function _conjugate_beta(rule::_DYRule{T}, fxv::T, fxdprev::T, theta_prev::T) wh
     return beta, true
 end
 
+"""
+    _conjugate_beta(rule::_CDRule, fxv, theta_prev) -> (beta, valid)
+
+β of conjugate descent, `β = η·f(xₖ, vₖ)/f(xₖ₋₁, dₖ₋₁)`, from `fxv = f(xₖ, vₖ)` and
+`theta_prev = f(xₖ₋₁, dₖ₋₁)`. A `theta_prev` that is not negative, or a β that is not finite or
+is negative, gives `(0, false)`: the direction restarts.
+"""
+function _conjugate_beta(rule::_CDRule{T}, fxv::T, theta_prev::T) where {T}
+    theta_prev < zero(T) || return zero(T), false
+    beta = rule.eta * fxv / theta_prev
+    isfinite(beta) && beta >= zero(T) || return zero(T), false
+    return beta, true
+end
+
+"""
+    _conjugate_beta(rule::_mDYRule, fxv, fxdprev, theta_prev) -> (beta, valid)
+
+Modified Dai–Yuan β, `β = -f(xₖ, vₖ)/(f(xₖ, dₖ₋₁) - τ·f(xₖ₋₁, dₖ₋₁))`, with the arguments of
+the Dai–Yuan method. A denominator that is not positive, or a β that is not finite or is
+negative, gives `(0, false)`: the direction restarts.
+"""
+function _conjugate_beta(rule::_mDYRule{T}, fxv::T, fxdprev::T, theta_prev::T) where {T}
+    denominator = fxdprev - rule.tau * theta_prev
+    denominator > zero(T) || return zero(T), false
+    beta = -fxv / denominator
+    isfinite(beta) && beta >= zero(T) || return zero(T), false
+    return beta, true
+end
+
 # β from the buffers of the run, with `state.work = JF(xₖ)·v(xₖ)`; each rule reads what it needs.
-_conjugate_beta(rule::_DYRule, state) =
+_conjugate_beta(rule::Union{_DYRule,_mDYRule}, state) =
     _conjugate_beta(rule, maximum(state.work), state.fdprev, state.theta_dir_prev)
+_conjugate_beta(rule::_CDRule, state) = _conjugate_beta(rule, maximum(state.work), state.theta_dir_prev)
 
 # Test of a new conjugate direction before its line search: `:accept` keeps it. Rules with a
 # sufficient descent test (P3–P5) will also return `:redo` or `:restart`.
-_direction_test(::_DYRule, state) = :accept
+_direction_test(::Union{_DYRule,_CDRule,_mDYRule}, state) = :accept
 
 # Buffers of the run. The pairs (current, previous) are swapped by reference when a step is
 # accepted, so `x_prev`, `Fx_prev`, `JF_prev`, `v_prev`, `d_prev` and `slopes_prev` hold the
@@ -292,7 +355,8 @@ end
 
 Minimize `F(x) = (f₁(x), …, fₘ(x))` over `ℝⁿ` by the nonlinear conjugate gradient method for
 vector optimization of Lucambio Pérez and Prudente (SIAM J. Optim., 2018), with the parameter
-β of Dai–Yuan and the strong Wolfe line search.
+β of Dai–Yuan (the default; see `beta` in [`ConjugateGradient_options`](@ref)) and the strong
+Wolfe line search.
 
 With `f(x, u) = maxᵢ ∇fᵢ(x)ᵀu` and `v(x) = -JF(x)ᵀγ` the steepest descent direction (`γ`
 minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; exact for up to six objectives, Wolfe's
@@ -306,6 +370,10 @@ is `min(1/‖d₀‖, maxstep)` in the first iteration (`min(max(1/‖d₀‖, 1
 `first_step = :at_least_one`) and
 `αₖ₋₁·f(xₖ₋₁, dₖ₋₁)/f(xₖ, dₖ)` afterwards, truncated to
 `[initial_step_min, min(initial_step_max, maxstep)]` (the upper bound prevails).
+
+With `beta = :CD` (conjugate descent) the parameter is `βₖ = η·f(xₖ, v(xₖ))/f(xₖ₋₁, dₖ₋₁)`, and
+with `beta = :mDY` (modified Dai–Yuan) it is
+`βₖ = -f(xₖ, v(xₖ))/(f(xₖ, dₖ₋₁) - τ·f(xₖ₋₁, dₖ₋₁))`, both from the same article.
 
 The direction restarts (`dₖ = v(xₖ)`) after a line-search warning, when β is not finite, is
 negative or has a denominator that is not positive, and when the conjugate direction is not a
@@ -332,7 +400,7 @@ if that direction fails the test too. `abs_theta` and the stopping test always u
 - `linesearch = CONJUGATE_GRADIENT_LINESEARCH`: `Wolfe` line search of
   MultiObjectiveLineSearches with `condition = :strong`, configured once in the element type
   of `x0`; its `minstep` must not exceed `initial_step_min`. Its `c_2` sets the default
-  `beta_factor`. Each trial evaluates `F` and `JF` together, and the accepted step reuses the
+  `beta_factor` of `:DY` and `:CD`. Each trial evaluates `F` and `JF` together, and the accepted step reuses the
   values and the Jacobian of its last trial. A warning (`status === :warning`) accepts the
   step, with a `@warn` when `verbose > 0`, and restarts the next direction, except when the
   trial point equals `x` (including `alpha == 0`): the run then stops with
