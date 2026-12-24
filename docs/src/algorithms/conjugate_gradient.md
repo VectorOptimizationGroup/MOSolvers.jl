@@ -1,36 +1,37 @@
 # ConjugateGradient
 
-`ConjugateGradient` implementa o método de gradiente conjugado não linear
-para otimização vetorial de Lucambio Pérez e Prudente
-[LucambioPerez2018Nonlinear](@cite), com o parâmetro ``\beta`` de Dai e Yuan
-[Dai1999Nonlinear](@cite) e a busca de Wolfe forte. Ele minimiza
-``F(x)=(f_1(x),\ldots,f_m(x))`` em ``\mathbb{R}^n``, sem restrições e sem o
-termo `h`.
+`ConjugateGradient` implements the nonlinear conjugate gradient method for
+vector optimization of Lucambio Pérez and Prudente
+[LucambioPerez2018Nonlinear](@cite), with the parameter ``\beta`` of Dai and
+Yuan [Dai1999Nonlinear](@cite) and the strong Wolfe line search. It minimizes
+``F(x)=(f_1(x),\ldots,f_m(x))`` over ``\mathbb{R}^n``, without constraints and
+without the term `h`.
 
 ```julia
 result = ConjugateGradient(evalf, evalJf, x0, ConjugateGradient_options();
                            callback=callback, linesearch=search)
 ```
 
-`evalf(x)` devolve o vetor dos ``m`` objetivos e `evalJf(x)` devolve a
-Jacobiana ``m\times n``, cuja linha ``i`` é ``\nabla f_i(x)^\top``.
+`evalf(x)` returns the vector of the ``m`` objectives and `evalJf(x)` returns
+the ``m\times n`` Jacobian, whose row ``i`` is ``\nabla f_i(x)^\top``.
 
-## Subproblema de direção
+## [Direction subproblem](@id cg-direction-subproblem)
 
-Seja
+Let
 
 ```math
 f(x,d)=\max_{i=1,\ldots,m}\nabla f_i(x)^\top d .
 ```
 
-Uma direção ``d`` é de descida em ``x`` quando ``f(x,d)<0``. A direção de
-máxima descida ``v(x)`` é a solução de
+A direction ``d`` is a descent direction at ``x`` when ``f(x,d)<0``. The
+steepest descent direction ``v(x)`` is the solution of
 
 ```math
 \min_{v\in\mathbb{R}^n}\ f(x,v)+\tfrac12\lVert v\rVert^2 ,
 ```
 
-e ``\theta(x)`` é o valor ótimo desse problema. O solver resolve o dual,
+and ``\theta(x)`` is the optimal value of this problem. The solver solves the
+dual,
 
 ```math
 \gamma\in\operatorname*{arg\,min}_{\gamma\in\Delta_m}\ \tfrac12\lVert J_F(x)^\top\gamma\rVert^2 ,
@@ -38,41 +39,42 @@ e ``\theta(x)`` é o valor ótimo desse problema. O solver resolve o dual,
 \qquad \theta(x)=-\tfrac12\lVert v(x)\rVert^2 ,
 ```
 
-em que ``\Delta_m`` é o simplex unitário. Um ponto ``x`` é Pareto crítico
-exatamente quando ``v(x)=0``. O cálculo de ``\gamma`` está descrito em
+where ``\Delta_m`` is the unit simplex. A point ``x`` is Pareto critical
+exactly when ``v(x)=0``. The computation of ``\gamma`` is described in
 [Direction subproblems](@ref).
 
-## Iteração
+## [Iteration](@id cg-iteration)
 
-O método gera ``x^{k+1}=x^k+\alpha_k d^k`` com
+The method generates ``x^{k+1}=x^k+\alpha_k d^k`` with
 
 ```math
 d^0=v(x^0),\qquad d^k=v(x^k)+\beta_k d^{k-1}\quad(k\ge 1),
 ```
 
-e ``\beta_k=\eta\,\beta_k^{DY}``, em que
+and ``\beta_k=\eta\,\beta_k^{DY}``, where
 
 ```math
 \beta_k^{DY}=\frac{-f(x^k,v(x^k))}{f(x^k,d^{k-1})-f(x^{k-1},d^{k-1})}
 ```
 
-é a extensão vetorial do parâmetro de Dai e Yuan
+is the vector extension of the Dai and Yuan parameter
 [LucambioPerez2018Nonlinear](@cite).
 
-O fator ``\eta\in[0,1]`` é a opção `beta_factor`. O padrão é
-``\eta=0{,}99\,(1-\sigma)/(1+\sigma)``, em que ``\sigma`` é o parâmetro `c_2`
-da busca. Com ``\sigma=0{,}1`` isso dá ``\eta=0{,}81``. Esse é o valor usado
-nos experimentos de [LucambioPerez2018Nonlinear](@cite), e ele satisfaz a
-condição ``0\le\eta<(1-\sigma)/(1+\sigma)`` do resultado de convergência
-desse artigo para a busca de Wolfe forte. O valor ``\eta=1`` dá o parâmetro
-de Dai e Yuan sem fator, cuja convergência com a busca de Wolfe forte é
-tratada em [LucambioPerez2026FletcherReeves](@cite). O valor ``\eta=0`` dá o
-método de máxima descida com a busca de Wolfe.
+The factor ``\eta\in[0,1]`` is the option `beta_factor`. The default is
+``\eta=0.99\,(1-\sigma)/(1+\sigma)``, where ``\sigma`` is the parameter `c_2`
+of the line search. With ``\sigma=0.1`` this gives ``\eta=0.81``. This is the
+value used in the experiments of [LucambioPerez2018Nonlinear](@cite), and it
+satisfies the condition ``0\le\eta<(1-\sigma)/(1+\sigma)`` of the convergence
+result of that article for the strong Wolfe line search. The value ``\eta=1``
+gives the Dai and Yuan parameter without the factor, whose convergence with
+the strong Wolfe line search is treated in
+[LucambioPerez2026FletcherReeves](@cite). The value ``\eta=0`` gives the
+steepest descent method with the Wolfe line search.
 
-## Busca de Wolfe
+## Wolfe line search
 
-O passo ``\alpha_k`` satisfaz as condições de Wolfe fortes para otimização
-vetorial [LucambioPerez2018Nonlinear](@cite),
+The step ``\alpha_k`` satisfies the strong Wolfe conditions for vector
+optimization [LucambioPerez2018Nonlinear](@cite),
 
 ```math
 \begin{aligned}
@@ -81,79 +83,85 @@ f_i(x^k+\alpha d^k)&\le f_i(x^k)+c_1\,\alpha\,f(x^k,d^k),\qquad i=1,\ldots,m,\\
 \end{aligned}
 ```
 
-com ``0<c_1<c_2<1``. A busca é o `Wolfe` do
+with ``0<c_1<c_2<1``. The line search is `Wolfe` from
 [MultiObjectiveLineSearches.jl](https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl),
-que segue o algoritmo de [LucambioPerez2019Wolfe](@cite). O padrão,
-[`MOSolvers.CONJUGATE_GRADIENT_LINESEARCH`](@ref), tem ``c_1=10^{-4}``,
-``c_2=0{,}1`` e passos em ``[10^{-15},10^{10}]``.
+which follows the algorithm of [LucambioPerez2019Wolfe](@cite). The default,
+[`MOSolvers.CONJUGATE_GRADIENT_LINESEARCH`](@ref), has ``c_1=10^{-4}``,
+``c_2=0.1`` and steps in ``[10^{-15},10^{10}]``.
 
-A palavra-chave `linesearch` aceita outro `Wolfe` com `condition = :strong`.
-O `minstep` da busca não pode ser maior que `initial_step_min` nem que ``1``.
-`BackTracking` e `Wolfe(condition = :standard)` são recusados com
-`ArgumentError`. Cada tentativa de passo avalia ``F`` e a Jacobiana juntas, e
-o passo aceito reaproveita essas avaliações.
+The `linesearch` keyword accepts another `Wolfe` with `condition = :strong`.
+The `minstep` of the line search cannot be larger than `initial_step_min` nor
+than ``1``. `BackTracking` and `Wolfe(condition = :standard)` are rejected
+with an `ArgumentError`. Each trial step evaluates ``F`` and the Jacobian
+together, and the accepted step reuses these evaluations.
 
-A primeira tentativa de passo de cada busca é
+The first trial step of each line search is
 
 ```math
-\alpha^0_0=\max\!\left(\frac{1}{\lVert d^0\rVert},\,1\right),
+\alpha^0_0=\frac{1}{\lVert d^0\rVert},
 \qquad
 \alpha^0_k=\alpha_{k-1}\,\frac{f(x^{k-1},d^{k-1})}{f(x^k,d^k)}\quad(k\ge 1),
 ```
 
-com ``\alpha^0_k`` truncado em ``[`` `initial_step_min`,
-`initial_step_max` ``]`` para ``k\ge 1``. Nenhuma tentativa passa do `maxstep`
-da busca. A regra para ``k\ge 1`` é a de Shanno e Phua
-[Shanno1980Remark](@cite), usada em [LucambioPerez2018Nonlinear](@cite).
+with ``\alpha^0_k`` truncated to ``[`` `initial_step_min`,
+`initial_step_max` ``]`` for ``k\ge 1``. The rule for ``k=0`` is the one of
+[LucambioPerez2018Nonlinear](@cite). It is the default of the option
+`first_step`, `:inverse_norm`. With `first_step = :at_least_one`, the first
+trial step of the first iteration is ``\max(1/\lVert d^0\rVert,\,1)``. No
+trial step exceeds the `maxstep` of the line search. The rule for ``k\ge 1``
+is the one of Shanno and Phua [Shanno1980Remark](@cite), used in
+[LucambioPerez2018Nonlinear](@cite).
 
-## Reinícios
+## Restarts
 
-A direção volta a ser ``d^k=v(x^k)`` nos casos abaixo.
+The direction returns to ``d^k=v(x^k)`` in the cases below.
 
-- A busca da iteração anterior terminou com aviso. O passo dessa busca é
-  aceito, salvo se o ponto obtido for o próprio ``x``. Nesse último caso o
-  método para com `:line_search_failure`.
-- O denominador de ``\beta_k^{DY}`` não é positivo, ou ``\beta_k`` não é
-  finito ou é negativo.
-- A direção conjugada não é de descida, isto é, ``f(x^k,d^k)\ge 0`` ou
-  alguma derivada direcional não é finita.
+- The line search of the previous iteration ended with a warning. The step of
+  that line search is accepted, unless the point obtained is ``x`` itself. In
+  this last case the method stops with `:line_search_failure`.
+- The denominator of ``\beta_k^{DY}`` is not positive, or ``\beta_k`` is not
+  finite or is negative.
+- The conjugate direction is not a descent direction, that is,
+  ``f(x^k,d^k)\ge 0`` or some directional derivative is not finite.
 
-O campo `n_restarts` do resultado conta essas iterações.
+The field `n_restarts` of the result counts these iterations.
 
-## Critério de parada
+## [Stopping criterion](@id cg-stopping)
 
-O método para com `status = :optimality_tolerance` quando
-`abs_theta < opt_tol`, com desigualdade estrita, ou quando ``v(x)=0``. O
-teste também é feito no ponto inicial. Com `stationarity_norm = :euclidean`,
-`abs_theta` é ``\lvert\theta(x)\rvert=\tfrac12\lVert v(x)\rVert^2``. O padrão
-de `opt_tol` é ``5\sqrt{\varepsilon}``, em que ``\varepsilon`` é o épsilon de
-máquina do tipo de `x0`, cerca de ``7{,}45\times10^{-8}`` em `Float64`. É a
-tolerância do teste ``\theta(x^k)\ge-5\sqrt{\varepsilon}`` de
-[LucambioPerez2018Nonlinear](@cite). O padrão de `max_iter`, 10000, também é
-o limite de iterações dos experimentos desse artigo.
+The method stops with `status = :optimality_tolerance` when
+`abs_theta < opt_tol`, with strict inequality, or when ``v(x)=0``. The test
+is also made at the initial point. With `stationarity_norm = :euclidean`,
+`abs_theta` is ``\lvert\theta(x)\rvert=\tfrac12\lVert v(x)\rVert^2``. The
+default of `opt_tol` is ``5\sqrt{\varepsilon}``, where ``\varepsilon`` is the
+machine epsilon of the type of `x0`, about ``7.45\times10^{-8}`` in
+`Float64`. It is the tolerance of the test
+``\theta(x^k)\ge-5\sqrt{\varepsilon}`` of
+[LucambioPerez2018Nonlinear](@cite). The default of `max_iter`, 10000, is
+also the iteration limit of the experiments of that article.
 
-Com `stationarity_norm = :max`, `abs_theta` é
-``\min_{\gamma\in\Delta_m}\lVert J_F(x)^\top\gamma\rVert_\infty``, calculada
-por um problema de programação linear. A direção é a mesma nos dois casos.
+With `stationarity_norm = :max`, `abs_theta` is
+``\min_{\gamma\in\Delta_m}\lVert J_F(x)^\top\gamma\rVert_\infty``, computed
+by a linear program. The direction is the same in both cases.
 
-## Opções
+## [Options](@id cg-options)
 
-[`ConjugateGradient_options`](@ref) aceita as opções abaixo.
+[`ConjugateGradient_options`](@ref) accepts the options below.
 
-| Opção | Padrão | Significado |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `max_iter` | `10000` | Número máximo de iterações |
-| `opt_tol` | `nothing` | Tolerância do teste `abs_theta < opt_tol`; `nothing` significa ``5\sqrt{\varepsilon}`` |
-| `max_time` | `3600.0` | Limite de tempo, em segundos |
-| `stationarity_norm` | `:euclidean` | Medida de estacionariedade, `:euclidean` ou `:max` |
-| `beta` | `:DY` | Regra do parâmetro ``\beta``; só `:DY` está disponível |
-| `beta_factor` | `nothing` | Fator ``\eta\in[0,1]``; `nothing` significa ``0{,}99\,(1-\sigma)/(1+\sigma)`` |
-| `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncamento da primeira tentativa de passo depois da primeira iteração |
-| `verbose` | `1` | `0` suprime a saída |
-| `print_interval` | `1` | Iterações entre duas linhas da saída |
-| `store_level` | `:none` | Históricos guardados no resultado |
+| `max_iter` | `10000` | Maximum number of iterations |
+| `opt_tol` | `nothing` | Tolerance of the test `abs_theta < opt_tol`; `nothing` means ``5\sqrt{\varepsilon}`` |
+| `max_time` | `3600.0` | Time limit, in seconds |
+| `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
+| `beta` | `:DY` | Rule of the parameter ``\beta``; only `:DY` is available |
+| `beta_factor` | `nothing` | Factor ``\eta\in[0,1]``; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` |
+| `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert v(x^0)\rVert``) or `:at_least_one` (``\max(1/\lVert v(x^0)\rVert,\,1)``) |
+| `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
+| `verbose` | `1` | `0` suppresses the output |
+| `print_interval` | `1` | Iterations between two lines of the output |
+| `store_level` | `:none` | Traces kept in the result |
 
-## Exemplo
+## [Example](@id cg-example)
 
 ```jldoctest cg
 julia> using MOSolvers
@@ -177,56 +185,52 @@ julia> converged(dy)
 true
 ```
 
-## Resultado
+## [Result](@id cg-result)
 
-O resultado é um [`MOSolvers.OptimResult`](@ref). Os campos próprios deste
-método são os seguintes.
+The result is a [`MOSolvers.OptimResult`](@ref). The fields specific to this
+method are the following.
 
-| Campo | Significado |
+| Field | Meaning |
 | --- | --- |
-| `abs_theta` | Medida de estacionariedade em `x`, conforme `stationarity_norm` |
-| `n_f_evals`, `n_Jf_evals` | Avaliações de ``F`` e da Jacobiana, uma por tentativa de passo mais a inicial |
-| `n_restarts` | Iterações depois da primeira em que a direção voltou a ser ``v(x)`` |
-| `n_scaled_directions` | Iterações que usaram a direção dos objetivos escalados |
+| `abs_theta` | Stationarity measure at `x`, according to `stationarity_norm` |
+| `n_f_evals`, `n_Jf_evals` | Evaluations of ``F`` and of the Jacobian, one per trial step plus the initial one |
+| `n_restarts` | Iterations after the first in which the direction returned to ``v(x)`` |
+| `n_scaled_directions` | Iterations that used the direction of the scaled objectives |
 
-Além de `:optimality_tolerance`, os valores de `status` são `:max_iter`,
-`:max_time`, `:callback`, `:evaluation_failure` (uma avaliação falhou durante
-a busca), `:subproblem_failure` (o subproblema não devolveu direção),
-`:line_search_failure` (a busca falhou, ou terminou com aviso no próprio
-``x``) e `:numerical_failure` (valores não finitos, ou nenhuma direção de
-descida disponível). Veja [Results and stopping](@ref).
+Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
+`:max_time`, `:callback`, `:evaluation_failure` (an evaluation failed during
+the line search), `:subproblem_failure` (the subproblem returned no
+direction), `:line_search_failure` (the line search failed, or ended with a
+warning at ``x`` itself) and `:numerical_failure` (nonfinite values, or no
+descent direction available). See [Results and stopping](@ref).
 
-!!! note "Diferenças em relação ao artigo"
-    A implementação difere do enunciado e dos experimentos de
-    [LucambioPerez2018Nonlinear](@cite) nos pontos abaixo.
+!!! note "Differences from the article"
+    The implementation differs from the statement and from the experiments of
+    [LucambioPerez2018Nonlinear](@cite) in the points below.
 
-    - **Primeiro passo.** A primeira tentativa de passo da primeira iteração
-      é ``\max(1/\lVert v(x^0)\rVert,\,1)``. O artigo usa
-      ``1/\lVert v(x^0)\rVert``. Essa regra está em avaliação numérica e pode
-      mudar em versões futuras.
-    - **Truncamento do passo inicial.** Depois da primeira iteração, a
-      primeira tentativa de passo é truncada em ``[10^{-2},10^{2}]``
-      (opções `initial_step_min` e `initial_step_max`). O artigo usa a mesma
-      regra sem truncamento.
-    - **Reinícios.** A direção volta a ``v(x)`` nos casos da seção
-      [Reinícios](@ref), entre eles depois de um aviso da busca. O artigo
-      analisa o método sem reinícios.
-    - **Salvaguarda de descida.** Em aritmética exata, ``v(x)`` é direção de
-      descida para todos os objetivos. Em ponto flutuante, o teste
-      ``f(x,v(x))<0`` pode falhar quando algum gradiente é muitas ordens de
-      grandeza maior que ``\lVert v(x)\rVert``. Nesse caso a iteração usa a
-      direção de máxima descida dos objetivos escalados por
-      ``1/\max(1,\lVert\nabla f_i(x)\rVert_\infty)``, que é de descida para
-      todos os objetivos. Essa troca não faz parte da teoria de convergência
-      dos artigos citados. Ela conta como reinício depois da primeira
-      iteração, e o campo `n_scaled_directions` conta todas as iterações em
-      que ela ocorre. A medida `abs_theta` e o teste de parada continuam
-      usando ``v(x)``. O método só para com `:numerical_failure` se essa
-      direção também falhar no teste.
-    - **Subproblema.** A direção ``v(x)`` é obtida pelo dual no simplex, e
-      não pelo problema primal do enunciado. As duas formas têm a mesma
-      solução, e ``\theta(x)`` é calculado como
+    - **Truncation of the initial step.** After the first iteration, the
+      first trial step is truncated to ``[10^{-2},10^{2}]`` (options
+      `initial_step_min` and `initial_step_max`). The article uses the same
+      rule without truncation.
+    - **Restarts.** The direction returns to ``v(x)`` in the cases of the
+      section [Restarts](@ref), among them after a warning of the line
+      search. The article analyzes the method without restarts.
+    - **Descent safeguard.** In exact arithmetic, ``v(x)`` is a descent
+      direction for every objective. In floating point, the test
+      ``f(x,v(x))<0`` can fail when some gradient is many orders of
+      magnitude larger than ``\lVert v(x)\rVert``. In that case the iteration
+      uses the steepest descent direction of the objectives scaled by
+      ``1/\max(1,\lVert\nabla f_i(x)\rVert_\infty)``, which is a descent
+      direction for every objective. This replacement is not part of the
+      convergence theory of the cited articles. It counts as a restart after
+      the first iteration, and the field `n_scaled_directions` counts all the
+      iterations in which it occurs. The measure `abs_theta` and the stopping
+      test still use ``v(x)``. The method stops with `:numerical_failure`
+      only if this direction also fails the test.
+    - **Subproblem.** The direction ``v(x)`` is obtained from the dual over
+      the simplex, and not from the primal problem of the statement. Both
+      forms have the same solution, and ``\theta(x)`` is computed as
       ``-\tfrac12\lVert v(x)\rVert^2``.
-    - **Contagem de avaliações.** `n_f_evals` e `n_Jf_evals` contam
-      avaliações do vetor ``F`` inteiro e da Jacobiana inteira. Nas tabelas
-      do artigo, cada objetivo e cada gradiente contam uma avaliação.
+    - **Evaluation counts.** `n_f_evals` and `n_Jf_evals` count evaluations
+      of the whole vector ``F`` and of the whole Jacobian. In the tables of
+      the article, each objective and each gradient counts as one evaluation.

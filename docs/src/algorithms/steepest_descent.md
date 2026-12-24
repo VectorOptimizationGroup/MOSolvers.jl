@@ -1,30 +1,31 @@
 # SteepestDescent
 
-`SteepestDescent` implementa o método de máxima descida multiobjetivo de
-Fliege e Svaiter [Fliege2000Steepest](@cite). Ele minimiza
-``F(x)=(f_1(x),\ldots,f_m(x))`` em ``\mathbb{R}^n``, sem restrições e sem o
-termo `h`. Há duas opções além do método original. O passo inicial de cada
-busca pode ser o de Barzilai e Borwein [Barzilai1988TwoPoint](@cite), e a
-busca pode ser a não monótona do tipo máximo de Mita, Fukuda e Yamashita
-[Mita2019Nonmonotone](@cite).
+`SteepestDescent` implements the multiobjective steepest descent method of
+Fliege and Svaiter [Fliege2000Steepest](@cite). It minimizes
+``F(x)=(f_1(x),\ldots,f_m(x))`` over ``\mathbb{R}^n``, without constraints and
+without the term `h`. Two options go beyond the original method. The initial
+step of each line search can be the one of Barzilai and Borwein
+[Barzilai1988TwoPoint](@cite), and the line search can be the max-type
+nonmonotone one of Mita, Fukuda and Yamashita [Mita2019Nonmonotone](@cite).
 
 ```julia
 result = SteepestDescent(evalf, evalJf, x0, SteepestDescent_options();
                          callback=callback, linesearch=search)
 ```
 
-`evalf(x)` devolve o vetor dos ``m`` objetivos e `evalJf(x)` devolve a
-Jacobiana ``m\times n``, cuja linha ``i`` é ``\nabla f_i(x)^\top``.
+`evalf(x)` returns the vector of the ``m`` objectives and `evalJf(x)` returns
+the ``m\times n`` Jacobian, whose row ``i`` is ``\nabla f_i(x)^\top``.
 
-## Subproblema de direção
+## [Direction subproblem](@id sd-direction-subproblem)
 
-A direção de máxima descida ``v(x)`` é a solução de
+The steepest descent direction ``v(x)`` is the solution of
 
 ```math
 \min_{v\in\mathbb{R}^n}\ \max_{i=1,\ldots,m}\nabla f_i(x)^\top v+\tfrac12\lVert v\rVert^2 ,
 ```
 
-e ``\theta(x)`` é o valor ótimo desse problema. O solver resolve o dual,
+and ``\theta(x)`` is the optimal value of this problem. The solver solves the
+dual,
 
 ```math
 \gamma\in\operatorname*{arg\,min}_{\gamma\in\Delta_m}\ \tfrac12\lVert J_F(x)^\top\gamma\rVert^2 ,
@@ -32,18 +33,18 @@ e ``\theta(x)`` é o valor ótimo desse problema. O solver resolve o dual,
 \qquad \theta(x)=-\tfrac12\lVert v(x)\rVert^2 ,
 ```
 
-em que ``\Delta_m`` é o simplex unitário. Um ponto ``x`` é Pareto crítico
-exatamente quando ``v(x)=0``. O cálculo de ``\gamma`` está descrito em
+where ``\Delta_m`` is the unit simplex. A point ``x`` is Pareto critical
+exactly when ``v(x)=0``. The computation of ``\gamma`` is described in
 [Direction subproblems](@ref).
 
-## Iteração
+## [Iteration](@id sd-iteration)
 
-Em ``x^k``, com ``d^k=v(x^k)``, o método faz
-``x^{k+1}=x^k+\alpha_k d^k``. O passo ``\alpha_k`` vem da busca linear, cuja
-primeira tentativa é ``1`` ou o passo de Barzilai–Borwein (opção
+At ``x^k``, with ``d^k=v(x^k)``, the method takes
+``x^{k+1}=x^k+\alpha_k d^k``. The step ``\alpha_k`` comes from the line
+search, whose first trial step is ``1`` or the Barzilai–Borwein step (option
 `initial_step`).
 
-Com `initial_step=:bb`, a partir da segunda iteração a primeira tentativa é
+With `initial_step=:bb`, from the second iteration on the first trial step is
 
 ```math
 \alpha^{BB}_k=\frac{\langle s,s\rangle}{\langle s,y\rangle},
@@ -51,66 +52,66 @@ Com `initial_step=:bb`, a partir da segunda iteração a primeira tentativa é
 \qquad y=\bigl(J_F(x^k)-J_F(x^{k-1})\bigr)^\top\gamma^k ,
 ```
 
-truncada em ``[`` `bb_min`, `bb_max` ``]``, em que ``\gamma^k`` são os pesos
-da direção atual. A tentativa é ``1`` na primeira iteração e quando
-``\langle s,y\rangle\le 0``.
+truncated to ``[`` `bb_min`, `bb_max` ``]``, where ``\gamma^k`` are the
+weights of the current direction. The trial step is ``1`` in the first
+iteration and when ``\langle s,y\rangle\le 0``.
 
-## Busca linear
+## [Line search](@id sd-line-search)
 
-O padrão é o `BackTracking` do
+The default is `BackTracking` from
 [MultiObjectiveLineSearches.jl](https://github.com/VectorOptimizationGroup/MultiObjectiveLineSearches.jl)
-com ``c_1=10^{-4}``, redução do passo pela metade (`tau_1 = tau_2 = 0.5`) e
-passos em ``[10^{-20},10^{10}]``. Um passo ``\alpha`` é aceito quando
+with ``c_1=10^{-4}``, halving of the step (`tau_1 = tau_2 = 0.5`) and steps
+in ``[10^{-20},10^{10}]``. A step ``\alpha`` is accepted when
 
 ```math
 f_i(x^k+\alpha d^k)\le R_i^k+c_1\,\alpha\,\nabla f_i(x^k)^\top d^k ,
 \qquad i=1,\ldots,m .
 ```
 
-Com `memory = 0`, ``R^k=F(x^k)`` e a condição é a de Armijo de
-[Fliege2000Steepest](@cite). Com `memory = M > 0`, ``R_i^k`` é o maior valor
-de ``f_i`` nos últimos ``\min(k,M)+1`` iterados, como na busca do tipo máximo
-de [Mita2019Nonmonotone](@cite).
+With `memory = 0`, ``R^k=F(x^k)`` and the condition is the Armijo condition
+of [Fliege2000Steepest](@cite). With `memory = M > 0`, ``R_i^k`` is the
+largest value of ``f_i`` over the last ``\min(k,M)+1`` iterates, as in the
+max-type line search of [Mita2019Nonmonotone](@cite).
 
-A palavra-chave `linesearch` também aceita `Wolfe`, nas condições padrão ou
-fortes, com `memory = 0`. Nesse caso cada tentativa avalia ``F`` e a Jacobiana
-juntas, e o passo aceito reaproveita essas avaliações. O intervalo
-``[`` `minstep`, `maxstep` ``]`` da busca deve conter ``1`` e, com
-`initial_step=:bb`, também ``[`` `bb_min`, `bb_max` ``]``. Veja
-[Line search](@ref backtracking).
+The `linesearch` keyword also accepts `Wolfe`, with the standard or the
+strong conditions, with `memory = 0`. In that case each trial step evaluates
+``F`` and the Jacobian together, and the accepted step reuses these
+evaluations. The interval ``[`` `minstep`, `maxstep` ``]`` of the line search
+must contain ``1`` and, with `initial_step=:bb`, also
+``[`` `bb_min`, `bb_max` ``]``. See [Line search](@ref backtracking).
 
-## Critério de parada
+## [Stopping criterion](@id sd-stopping)
 
-O método para com `status = :optimality_tolerance` quando
-`abs_theta < opt_tol`, com desigualdade estrita, ou quando a direção é nula.
-O teste também é feito no ponto inicial. A medida `abs_theta` depende de
-`stationarity_norm`.
+The method stops with `status = :optimality_tolerance` when
+`abs_theta < opt_tol`, with strict inequality, or when the direction is zero.
+The test is also made at the initial point. The measure `abs_theta` depends
+on `stationarity_norm`.
 
-- `:euclidean` dá ``\lvert\theta(x)\rvert=\tfrac12\lVert v(x)\rVert^2``.
-- `:max` dá ``\min_{\gamma\in\Delta_m}\lVert J_F(x)^\top\gamma\rVert_\infty``,
-  calculada por um problema de programação linear.
+- `:euclidean` gives ``\lvert\theta(x)\rvert=\tfrac12\lVert v(x)\rVert^2``.
+- `:max` gives ``\min_{\gamma\in\Delta_m}\lVert J_F(x)^\top\gamma\rVert_\infty``,
+  computed by a linear program.
 
-As duas medidas se anulam exatamente nos pontos Pareto críticos, e a direção
-é a mesma nos dois casos.
+Both measures vanish exactly at the Pareto critical points, and the direction
+is the same in both cases.
 
-## Opções
+## [Options](@id sd-options)
 
-[`SteepestDescent_options`](@ref) aceita as opções abaixo.
+[`SteepestDescent_options`](@ref) accepts the options below.
 
-| Opção | Padrão | Significado |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `max_iter` | `1000` | Número máximo de iterações |
-| `opt_tol` | `1e-4` | Tolerância do teste `abs_theta < opt_tol` |
-| `max_time` | `3600.0` | Limite de tempo, em segundos |
-| `stationarity_norm` | `:euclidean` | Medida de estacionariedade, `:euclidean` ou `:max` |
-| `initial_step` | `:unit` | Primeira tentativa de passo, `:unit` (igual a 1) ou `:bb` |
-| `bb_min`, `bb_max` | `1e-10`, `1e10` | Truncamento do passo de Barzilai–Borwein |
-| `memory` | `0` | Memória ``M`` da busca não monótona; `0` é a busca monótona |
-| `verbose` | `1` | `0` suprime a saída |
-| `print_interval` | `1` | Iterações entre duas linhas da saída |
-| `store_level` | `:none` | Históricos guardados no resultado |
+| `max_iter` | `1000` | Maximum number of iterations |
+| `opt_tol` | `1e-4` | Tolerance of the test `abs_theta < opt_tol` |
+| `max_time` | `3600.0` | Time limit, in seconds |
+| `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
+| `initial_step` | `:unit` | First trial step, `:unit` (equal to 1) or `:bb` |
+| `bb_min`, `bb_max` | `1e-10`, `1e10` | Truncation of the Barzilai–Borwein step |
+| `memory` | `0` | Memory ``M`` of the nonmonotone line search; `0` is the monotone line search |
+| `verbose` | `1` | `0` suppresses the output |
+| `print_interval` | `1` | Iterations between two lines of the output |
+| `store_level` | `:none` | Traces kept in the result |
 
-## Exemplo
+## [Example](@id sd-example)
 
 ```jldoctest steepest
 julia> using MOSolvers
@@ -134,46 +135,48 @@ julia> (converged(bb), converged(w))
 (true, true)
 ```
 
-## Resultado
+## [Result](@id sd-result)
 
-O resultado é um [`MOSolvers.OptimResult`](@ref). Os campos próprios deste
-método são os seguintes.
+The result is a [`MOSolvers.OptimResult`](@ref). The fields specific to this
+method are the following.
 
-| Campo | Significado |
+| Field | Meaning |
 | --- | --- |
-| `abs_theta` | Medida de estacionariedade em `x`, conforme `stationarity_norm` |
-| `n_f_evals` | Avaliações de ``F``, incluídas a inicial e as tentativas da busca |
-| `n_Jf_evals` | Jacobianas avaliadas. Com `BackTracking`, uma por iteração mais a inicial. Com `Wolfe`, uma por tentativa mais a inicial |
-| `n_scaled_directions` | Iterações que usaram a direção dos objetivos escalados |
+| `abs_theta` | Stationarity measure at `x`, according to `stationarity_norm` |
+| `n_f_evals` | Evaluations of ``F``, including the initial one and the trial steps of the line search |
+| `n_Jf_evals` | Jacobians evaluated. With `BackTracking`, one per iteration plus the initial one. With `Wolfe`, one per trial step plus the initial one |
+| `n_scaled_directions` | Iterations that used the direction of the scaled objectives |
 
-Além de `:optimality_tolerance`, os valores de `status` são `:max_iter`,
-`:max_time`, `:callback`, `:evaluation_failure` (uma avaliação falhou durante
-a busca), `:subproblem_failure` (o subproblema não devolveu direção),
-`:line_search_failure` (a busca falhou, ou terminou com aviso no próprio
-``x``) e `:numerical_failure` (valores não finitos, ou nenhuma direção de
-descida disponível). Veja [Results and stopping](@ref).
+Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
+`:max_time`, `:callback`, `:evaluation_failure` (an evaluation failed during
+the line search), `:subproblem_failure` (the subproblem returned no
+direction), `:line_search_failure` (the line search failed, or ended with a
+warning at ``x`` itself) and `:numerical_failure` (nonfinite values, or no
+descent direction available). See [Results and stopping](@ref).
 
-!!! note "Diferenças em relação ao enunciado do método"
-    A implementação difere de [Fliege2000Steepest](@cite) nos pontos abaixo.
+!!! note "Differences from the statement of the method"
+    The implementation differs from [Fliege2000Steepest](@cite) in the points
+    below.
 
-    - **Subproblema.** A direção é obtida pelo dual no simplex, e não pelo
-      problema primal do enunciado. As duas formas têm a mesma solução
-      ``v(x)``.
-    - **Salvaguarda de descida.** Em aritmética exata, ``v(x)`` é direção de
-      descida para todos os objetivos. Em ponto flutuante, o teste
-      ``\nabla f_i(x)^\top v(x)<0`` pode falhar quando algum gradiente é
-      muitas ordens de grandeza maior que ``\lVert v(x)\rVert``. Nesse caso
-      a iteração usa a direção de máxima descida dos objetivos escalados por
-      ``1/\max(1,\lVert\nabla f_i(x)\rVert_\infty)``, que é de descida para
-      todos os objetivos. Essa troca não faz parte da teoria de convergência
-      do artigo. O campo `n_scaled_directions` conta as iterações em que ela
-      ocorre. A medida `abs_theta` e o teste de parada continuam usando
-      ``v(x)``. O método só para com `:numerical_failure` se essa direção
-      também falhar no teste.
-    - **Aviso da busca de Wolfe.** Quando a busca de `Wolfe` termina com
-      aviso, o passo é aceito, salvo se o ponto obtido for o próprio ``x``.
-      Nesse último caso o método para com `:line_search_failure`.
-    - **Opções adicionais.** O passo inicial de Barzilai–Borwein, a memória
-      não monótona e a busca de Wolfe não fazem parte do método original. Com
-      as opções padrão, a busca é a de Armijo com redução do passo pela
-      metade a partir de ``1``.
+    - **Subproblem.** The direction is obtained from the dual over the
+      simplex, and not from the primal problem of the statement. Both forms
+      have the same solution ``v(x)``.
+    - **Descent safeguard.** In exact arithmetic, ``v(x)`` is a descent
+      direction for every objective. In floating point, the test
+      ``\nabla f_i(x)^\top v(x)<0`` can fail when some gradient is many
+      orders of magnitude larger than ``\lVert v(x)\rVert``. In that case
+      the iteration uses the steepest descent direction of the objectives
+      scaled by ``1/\max(1,\lVert\nabla f_i(x)\rVert_\infty)``, which is a
+      descent direction for every objective. This replacement is not part of
+      the convergence theory of the article. The field `n_scaled_directions`
+      counts the iterations in which it occurs. The measure `abs_theta` and
+      the stopping test still use ``v(x)``. The method stops with
+      `:numerical_failure` only if this direction also fails the test.
+    - **Warning of the Wolfe line search.** When the `Wolfe` line search ends
+      with a warning, the step is accepted, unless the point obtained is
+      ``x`` itself. In this last case the method stops with
+      `:line_search_failure`.
+    - **Additional options.** The Barzilai–Borwein initial step, the
+      nonmonotone memory and the Wolfe line search are not part of the
+      original method. With the default options, the line search is the
+      Armijo one with halving of the step starting from ``1``.
