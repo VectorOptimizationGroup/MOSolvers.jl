@@ -176,6 +176,10 @@ function _conjugate_beta(rule::_DYRule{T}, fxv::T, fxdprev::T, theta_prev::T) wh
     return beta, true
 end
 
+# β from the buffers of the run, with `state.work = JF(xₖ)·v(xₖ)`; each rule reads what it needs.
+_conjugate_beta(rule::_DYRule, state) =
+    _conjugate_beta(rule, maximum(state.work), state.fdprev, state.theta_dir_prev)
+
 # Test of a new conjugate direction before its line search: `:accept` keeps it. Rules with a
 # sufficient descent test (P3–P5) will also return `:redo` or `:restart`.
 _direction_test(::_DYRule, state) = :accept
@@ -245,7 +249,7 @@ itself fails that test.
 function _conjugate_direction!(state::ConjugateGradientState, rule, first_iteration::Bool)
     if !first_iteration && !state.restart
         mul!(state.work, state.JF, state.v)
-        state.beta, valid = _conjugate_beta(rule, maximum(state.work), state.fdprev, state.theta_dir_prev)
+        state.beta, valid = _conjugate_beta(rule, state)
         state.restart = !valid
     end
     if first_iteration || state.restart
