@@ -21,4 +21,5 @@ using Test
     include("steepest_descent_wolfe_tests.jl")
     include("conjugate_gradient_tests.jl")
     include("conjugate_gradient_reference_tests.jl")
+    include("conjugate_gradient_cd_mdy_tests.jl")
 end
