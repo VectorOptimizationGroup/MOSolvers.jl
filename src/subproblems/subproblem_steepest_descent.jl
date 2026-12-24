@@ -77,19 +77,36 @@ function _simplex_qp_faces(M::AbstractMatrix{T}) where {T}
 end
 
 """
-    steepest_descent_weights(JF; max_iter=50m + 100) -> (γ, success, message)
+    SteepestDescentWorkspace{T}(m, n)
+
+Storage that [`steepest_descent_direction!`](@ref) reuses along a run with `m` objectives and
+`n` variables: the weights `γ` and the workspace of [`min_norm_point!`](@ref).
+"""
+struct SteepestDescentWorkspace{T<:AbstractFloat}
+    γ::Vector{T}
+    min_norm::MinNormPointWorkspace{T}
+    SteepestDescentWorkspace{T}(m::Integer, n::Integer) where {T<:AbstractFloat} =
+        new{T}(Vector{T}(undef, m), MinNormPointWorkspace{T}(m, n))
+end
+
+"""
+    steepest_descent_weights(JF, workspace=nothing; max_iter=50m + 100) -> (γ, success, message)
 
 Weights `γ` of the steepest descent direction `d = -JF'γ`: a minimizer of `½‖JF'γ‖²` over the
 unit simplex. For `m ≤ 6`, [`simplex_qp`](@ref) on `JF·JF'` (exact); for `m ≥ 7`, Wolfe's
 minimum-norm-point algorithm ([`min_norm_point!`](@ref)) on the rows of `JF`, with at most
 `max_iter` major cycles. On failure (`success == false`), `γ` is filled with `NaN` and
-`message` gives the cause.
+`message` gives the cause. With a [`SteepestDescentWorkspace`](@ref), the minimum-norm-point
+algorithm does not allocate and the `γ` returned is `workspace.γ`, overwritten by the next call.
 """
-function steepest_descent_weights(JF::AbstractMatrix{T}; max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
+function steepest_descent_weights(JF::AbstractMatrix{T},
+                                  workspace::Union{Nothing, SteepestDescentWorkspace{T}} = nothing;
+                                  max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
     m, n = size(JF)
     m <= 6 && return simplex_qp(Symmetric(JF * JF'))
-    γ = Vector{T}(undef, m)
-    status, iterations = min_norm_point!(γ, MinNormPointWorkspace{T}(m, n), JF; max_iter)
+    γ, ws = workspace === nothing ? (Vector{T}(undef, m), MinNormPointWorkspace{T}(m, n)) :
+                                    (workspace.γ, workspace.min_norm)
+    status, iterations = min_norm_point!(γ, ws, JF; max_iter)
     status in (:optimal, :stalled) && return γ, true, ""
     status === :max_iter &&
         return γ, false, "minimum-norm point (Wolfe): no solution in $iterations major cycles"
@@ -97,13 +114,15 @@ function steepest_descent_weights(JF::AbstractMatrix{T}; max_iter::Integer = 50 
 end
 
 """
-    steepest_descent_direction!(d, JF) -> (γ, success, message)
+    steepest_descent_direction!(d, JF, workspace=nothing) -> (γ, success, message)
 
-Write the steepest descent direction `d = -JF'γ` and return the weights `γ`.
+Write the steepest descent direction `d = -JF'γ` and return the weights `γ` (see
+[`steepest_descent_weights`](@ref) for `workspace`).
 `abs(θ) = ½‖d‖²` is the optimal value of problem (2) of Fliege and Svaiter in absolute value.
 """
-function steepest_descent_direction!(d::AbstractVector{T}, JF::AbstractMatrix{T}) where {T<:AbstractFloat}
-    γ, success, message = steepest_descent_weights(JF)
+function steepest_descent_direction!(d::AbstractVector{T}, JF::AbstractMatrix{T},
+                                     workspace::Union{Nothing, SteepestDescentWorkspace{T}} = nothing) where {T<:AbstractFloat}
+    γ, success, message = steepest_descent_weights(JF, workspace)
     success || return γ, false, message
     mul!(d, JF', γ)
     d .*= -one(T)

@@ -388,6 +388,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
 
     state = ConjugateGradientState(copy(result.x), Vector{T}(F0))
     n, m = length(state.x), length(state.Fx)
+    workspace = SteepestDescentWorkspace{T}(m, n)
 
     # Evaluation of F alone, required by the configuration of the search but not used by Wolfe
     function F!(Fy, y)
@@ -417,7 +418,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
     function measure!()
         local γ, success, message, usable, value
         start_subproblem_time = time()
-        γ, success, message = steepest_descent_direction!(state.v, state.JF)
+        γ, success, message = steepest_descent_direction!(state.v, state.JF, workspace)
         usable = all(isfinite, γ) && all(isfinite, state.v)
         value = dot(state.v, state.v) / 2
         if success && options.stationarity_norm === :max

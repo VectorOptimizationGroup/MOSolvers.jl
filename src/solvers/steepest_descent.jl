@@ -227,6 +227,7 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
     JF = zeros(T, m, n)
     d = zeros(T, n)
     slopes = zeros(T, m)
+    workspace = SteepestDescentWorkspace{T}(m, n)
 
     # Line-search evaluation: fill Fy and return nothing, or return the failure message
     function F!(Fy, y)
@@ -256,7 +257,7 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
     function measure!()
         local γ, success, message, value
         start_subproblem_time = time()
-        γ, success, message = steepest_descent_direction!(d, JF)
+        γ, success, message = steepest_descent_direction!(d, JF, workspace)
         value = dot(d, d) / 2
         if success && options.stationarity_norm === :max
             value, success, message = max_norm_measure(JF; max_time=_subproblem_time_limit(options.max_time, total_start_time))
