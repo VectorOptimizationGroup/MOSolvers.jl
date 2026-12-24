@@ -10,7 +10,7 @@ limit is measured in seconds and converted separately to `Float64`.
 """
 Base.@kwdef struct ConjugateGradientOptions
     verbose::Int = 1
-    max_iter::Int = 5000
+    max_iter::Int = 10000
     opt_tol::Union{Nothing,Real} = nothing
     max_time::Real = 3600.0
     print_interval::Int = 1
@@ -60,7 +60,7 @@ Create a public `ConjugateGradientOptions` configuration object.
 
 # Keywords
 - `verbose::Integer = 1`: Verbose level (0: none, 1: normal, 2: detailed).
-- `max_iter::Integer = 5000`: Maximum number of iterations.
+- `max_iter::Integer = 10000`: Maximum number of iterations.
 - `opt_tol::Union{Nothing,Real} = nothing`: Stop when `abs_theta < opt_tol`, strictly;
   `nothing` means `5√eps(T)`, with `T` the element type of `x0` (about `7.45e-8` in `Float64`,
   `1.73e-3` in `Float32`).
@@ -82,7 +82,7 @@ Create a public `ConjugateGradientOptions` configuration object.
 # Returns
 - `ConjugateGradientOptions`: A public configuration object for the conjugate gradient solver.
 """
-function ConjugateGradient_options(; verbose=1, max_iter=5000, opt_tol=nothing, max_time=3600.0, print_interval=1,
+function ConjugateGradient_options(; verbose=1, max_iter=10000, opt_tol=nothing, max_time=3600.0, print_interval=1,
                                    store_level=:none, stationarity_norm=:euclidean, beta=:DY, beta_factor=nothing,
                                    initial_step_min=1e-2, initial_step_max=1e2)
     return ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,

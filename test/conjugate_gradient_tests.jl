@@ -63,7 +63,7 @@ end
         params = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options())
         @test params.opt_tol === 5 * sqrt(eps(T))
         @test MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(opt_tol=1e-3)).opt_tol === T(1e-3)
-        @test (params.max_iter, params.initial_step_min, params.initial_step_max) == (5000, T(1e-2), T(1e2))
+        @test (params.max_iter, params.initial_step_min, params.initial_step_max) == (10000, T(1e-2), T(1e2))
     end
 end
 

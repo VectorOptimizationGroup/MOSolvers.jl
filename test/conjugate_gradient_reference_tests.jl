@@ -123,7 +123,7 @@ end
 function counted_cg(f, Jf, x0; kw...)
     nf, nJ = Ref(0), Ref(0)
     r = ConjugateGradient(x -> (nf[] += 1; f(x)), x -> (nJ[] += 1; Jf(x)), x0,
-                          ConjugateGradient_options(; verbose=0, store_level=:medium, kw...))
+                          ConjugateGradient_options(; verbose=0, store_level=:medium, max_iter=5000, kw...))
     return r, nf[], nJ[]
 end
 
