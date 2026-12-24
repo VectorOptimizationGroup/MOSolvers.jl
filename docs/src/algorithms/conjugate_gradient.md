@@ -3,7 +3,7 @@
 `ConjugateGradient` implements the nonlinear conjugate gradient method for
 vector optimization of Lucambio Pérez and Prudente
 [LucambioPerez2018Nonlinear](@cite), with the parameter ``\beta`` of Dai and
-Yuan [Dai1999Nonlinear](@cite) and the strong Wolfe line search. It minimizes
+Yuan [Dai1999Nonlinear](@cite) by default and the strong Wolfe line search. It minimizes
 ``F(x)=(f_1(x),\ldots,f_m(x))`` over ``\mathbb{R}^n``, without constraints and
 without the term `h`.
 
@@ -71,6 +71,34 @@ the strong Wolfe line search is treated in
 [LucambioPerez2026FletcherReeves](@cite). The value ``\eta=0`` gives the
 steepest descent method with the Wolfe line search.
 
+The option `beta` selects two other parameters of
+[LucambioPerez2018Nonlinear](@cite).
+
+With `beta = :CD`, the method uses ``\beta_k=\eta\,\beta_k^{CD}``, where
+
+```math
+\beta_k^{CD}=\frac{f(x^k,v(x^k))}{f(x^{k-1},d^{k-1})}
+```
+
+is the vector extension of the conjugate descent parameter. The factor
+``\eta\in[0,1]`` is again the option `beta_factor`, and its default is
+``\eta=0.99\,(1-\sigma)``, the value used in the experiments of that article,
+which satisfies the condition ``0\le\eta<1-\sigma`` of its convergence result
+for the strong Wolfe line search.
+
+With `beta = :mDY`, the method uses ``\beta_k=\beta_k^{mDY}``, where
+
+```math
+\beta_k^{mDY}=\frac{-f(x^k,v(x^k))}{f(x^k,d^{k-1})-\tau\,f(x^{k-1},d^{k-1})}
+```
+
+is the modified Dai and Yuan parameter. The parameter ``\tau\ge 1`` is the
+option `tau`, and its default is ``\tau=1.02``, the value used in the
+experiments of that article, whose convergence result for the strong Wolfe
+line search requires ``\tau>1``. The value ``\tau=1`` gives the Dai and Yuan
+parameter without the factor. This rule has no factor, and `beta_factor` must
+be `nothing`.
+
 ## Wolfe line search
 
 The step ``\alpha_k`` satisfies the strong Wolfe conditions for vector
@@ -119,8 +147,8 @@ The direction returns to ``d^k=v(x^k)`` in the cases below.
 - The line search of the previous iteration ended with a warning. The step of
   that line search is accepted, unless the point obtained is ``x`` itself. In
   this last case the method stops with `:line_search_failure`.
-- The denominator of ``\beta_k^{DY}`` is not positive, or ``\beta_k`` is not
-  finite or is negative.
+- The denominator of ``\beta_k^{DY}`` or of ``\beta_k^{mDY}`` is not
+  positive, or ``\beta_k`` is not finite or is negative.
 - The conjugate direction is not a descent direction, that is,
   ``f(x^k,d^k)\ge 0`` or some directional derivative is not finite.
 
@@ -153,8 +181,9 @@ by a linear program. The direction is the same in both cases.
 | `opt_tol` | `nothing` | Tolerance of the test `abs_theta < opt_tol`; `nothing` means ``5\sqrt{\varepsilon}`` |
 | `max_time` | `3600.0` | Time limit, in seconds |
 | `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
-| `beta` | `:DY` | Rule of the parameter ``\beta``; only `:DY` is available |
-| `beta_factor` | `nothing` | Factor ``\eta\in[0,1]``; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` |
+| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD` or `:mDY` |
+| `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD` |
+| `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert v(x^0)\rVert``) or `:at_least_one` (``\max(1/\lVert v(x^0)\rVert,\,1)``) |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |

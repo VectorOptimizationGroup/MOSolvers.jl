@@ -64,6 +64,13 @@
   first iteration, before the bound `maxstep` of the line search. `:inverse_norm` (default) gives
   `1/‖v(x₀)‖`, the rule of Lucambio Pérez and Prudente (2018); `:at_least_one` gives
   `max(1/‖v(x₀)‖, 1)`, the former rule.
+- `ConjugateGradient_options(beta=:CD | :mDY)`: two more rules of the parameter β of Lucambio
+  Pérez and Prudente (2018), with the strong Wolfe line search. `:CD` is the conjugate descent
+  parameter, `β = η·f(xₖ, v(xₖ))/f(xₖ₋₁, dₖ₋₁)`, with `η = beta_factor` in `[0, 1]` (default
+  `0.99(1 - σ)`, `σ` the `c_2` of the line search). `:mDY` is the modified Dai–Yuan parameter,
+  `β = -f(xₖ, v(xₖ))/(f(xₖ, dₖ₋₁) - τ·f(xₖ₋₁, dₖ₋₁))`, with the new option `tau` (`τ ≥ 1`,
+  default `1.02`); `beta_factor` must be `nothing` with `:mDY`, and `tau` with the other rules.
+  Runs with `beta = :DY` are unchanged.
 - Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
   direction was that of the scaled objectives (see Changed); 0 for the other solvers.
 
