@@ -251,7 +251,7 @@ function _validated_h_factor(Aj::AbstractMatrix{T}, j::Int, max_cond_A::Real) wh
     (; kappa, sigma_min) = _h_matrix_diagnostics(Aj)
     limit = "limit `max_cond_A` = $max_cond_A"
     isnan(kappa) && throw(ArgumentError("A[$j] has nonfinite entries: κ₂ = $kappa; $limit."))
-    iszero(sigma_min) && throw(ArgumentError("A[$j] is singular: κ₂ = $kappa; $limit."))
+    isinf(kappa) && throw(ArgumentError("A[$j] is singular: κ₂ = $kappa; $limit."))
     kappa > max_cond_A && throw(ArgumentError("A[$j] is ill conditioned: κ₂ = $kappa; $limit."))
     F = lu(Matrix{T}(Aj); check=false)
     issuccess(F) || throw(ArgumentError("A[$j] is singular: its LU factorization has a zero pivot; κ₂ = $kappa; $limit."))
@@ -263,8 +263,10 @@ function _h_matrix_diagnostics(Aj::AbstractMatrix)
     all(isfinite, Aj) || return (; kappa=T(NaN), sigma_min=T(NaN))
     sigma = svdvals(Matrix{T}(Aj))
     sigma_min = sigma[end]
-    # A zero matrix has σ_max = σ_min = 0: κ₂ is infinite, not 0/0.
-    return (; kappa=iszero(sigma_min) ? T(Inf) : sigma[1] / sigma_min, sigma_min)
+    # Singular to working precision (the threshold of `rank`): κ₂ is infinite. An exact zero in
+    # σ_min depends on the platform, and a zero matrix would give 0/0.
+    singular = sigma_min <= length(sigma) * eps(T) * sigma[1]
+    return (; kappa=singular ? T(Inf) : sigma[1] / sigma_min, sigma_min)
 end
 
 """
