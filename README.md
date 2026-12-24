@@ -2,7 +2,9 @@
 
 Julia solvers for composite multiobjective optimization: [CondG](https://doi.org/10.1080/02331934.2023.2257709),
 [ProxGrad](https://doi.org/10.1007/s10589-018-0043-x), and
-[PDFPM](https://doi.org/10.48550/arXiv.2508.20071).
+[PDFPM](https://doi.org/10.48550/arXiv.2508.20071). For smooth unconstrained
+problems it also provides [SteepestDescent](https://doi.org/10.1007/s001860000043)
+and [ConjugateGradient](https://doi.org/10.1137/17M1126588).
 
 ## Installation
 
