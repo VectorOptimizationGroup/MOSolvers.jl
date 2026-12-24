@@ -22,4 +22,5 @@ using Test
     include("conjugate_gradient_tests.jl")
     include("conjugate_gradient_reference_tests.jl")
     include("conjugate_gradient_cd_mdy_tests.jl")
+    include("conjugate_gradient_cd_mdy_reference_tests.jl")
 end
