@@ -54,4 +54,5 @@ end
     @test cg.status !== :numerical_failure && cg.iter >= 1
     @test all(cg.Fval .<= cg.F_init)
     @test converged(cg)
+    @test sd.n_scaled_directions >= 1 && cg.n_scaled_directions >= 1
 end

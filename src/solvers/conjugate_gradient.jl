@@ -300,7 +300,8 @@ iterations.
 When `v(xₖ)` itself fails that test, which happens in floating point when some gradient is
 many orders of magnitude larger than `‖v(xₖ)‖`, the direction is the steepest descent direction
 of the objectives scaled by `1/max(1, ‖∇fᵢ(xₖ)‖∞)`, a descent direction for every objective;
-it counts as a restart after the first iteration. The run stops with `:numerical_failure` only
+it counts as a restart after the first iteration, and `result.n_scaled_directions` counts every
+iteration that uses it. The run stops with `:numerical_failure` only
 if that direction fails the test too. `abs_theta` and the stopping test always use `v(x)`.
 
 # Arguments
@@ -452,6 +453,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
             _scaled_descent_direction!(state.d, state.slopes, state.JF) ||
                 return _finalize_optimization!(result, options, total_start_time,
                                                :numerical_failure, "v(x) is not a descent direction")
+            result.n_scaled_directions += 1
             state.restart = true
             kind = first_iteration ? :first : :restart
         end

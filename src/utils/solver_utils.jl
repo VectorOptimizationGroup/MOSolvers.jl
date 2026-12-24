@@ -36,6 +36,8 @@ Container structure holding the results produced by an optimization solver.
 - `n_sigma_doublings::Int`: PDFPM only: total doublings of σ in the run.
 - `n_restarts::Int`: ConjugateGradient only: iterations after the first whose direction was
   reset to the steepest descent direction `v(x)` (restarts); 0 for the other solvers.
+- `n_scaled_directions::Int`: SteepestDescent and ConjugateGradient only: iterations whose direction
+  was that of the scaled objectives, used when `v(x)` fails the descent test; 0 for the other solvers.
 - `status::Symbol`: Termination cause; see [`converged`](@ref).
 - `message::String`: Human-readable termination or error message.
 """
@@ -65,6 +67,7 @@ mutable struct OptimResult{T<:AbstractFloat}
     actual_decrease::T
     n_sigma_doublings::Int
     n_restarts::Int
+    n_scaled_directions::Int
     status::Symbol
     message::String
 end
@@ -101,6 +104,7 @@ function OptimResult(x0::AbstractVector{T}, Fval::AbstractVector{T}) where {T<:A
         T(NaN),                 # actual_decrease
         0,                      # n_sigma_doublings
         0,                      # n_restarts
+        0,                      # n_scaled_directions
         :not_started,           # status
         "Optimization not started")  # message
 end

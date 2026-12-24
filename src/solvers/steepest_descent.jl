@@ -169,7 +169,8 @@ values or a direction that is not of descent for every objective). When `v(x)` f
 descent test, which happens in floating point when some gradient is many orders of magnitude
 larger than `‖v(x)‖`, the iteration uses the steepest descent direction of the objectives
 scaled by `1/max(1, ‖∇fᵢ(x)‖∞)`, a descent direction for every objective, and stops with
-`:numerical_failure` only if that one fails too. `result.abs_theta` is the stationarity
+`:numerical_failure` only if that one fails too; `result.n_scaled_directions` counts these
+iterations. `result.abs_theta` is the stationarity
 measure at `result.x`; `n_f_evals` counts every evaluation of `F`, including the line-search
 trials; `n_Jf_evals` counts the Jacobians: with `BackTracking`, one per iteration plus the
 initial one; with `Wolfe`, one per trial plus the initial one.
@@ -293,9 +294,11 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         mul!(slopes, JF, d)
         # v(x) may fail the test only by rounding when the gradients are badly scaled; then try
         # the direction of the scaled objectives (_scaled_descent_direction!).
-        if !all(s -> isfinite(s) && s < zero(T), slopes) && !_scaled_descent_direction!(d, slopes, JF)
-            return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
-                                           "The direction is not a descent direction for every objective")
+        if !all(s -> isfinite(s) && s < zero(T), slopes)
+            _scaled_descent_direction!(d, slopes, JF) ||
+                return _finalize_optimization!(result, options, total_start_time, :numerical_failure,
+                                               "The direction is not a descent direction for every objective")
+            result.n_scaled_directions += 1
         end
 
         alpha0 = one(T)
