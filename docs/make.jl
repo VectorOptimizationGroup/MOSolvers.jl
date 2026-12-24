@@ -36,6 +36,8 @@ makedocs(
             "CondG" => "algorithms/condg.md",
             "ProxGrad" => "algorithms/proxgrad.md",
             "PDFPM" => "algorithms/pdfpm.md",
+            "SteepestDescent" => "algorithms/steepest_descent.md",
+            "ConjugateGradient" => "algorithms/conjugate_gradient.md",
             "Direction subproblems" => "algorithms/subproblems.md",
         ],
         "API reference" => "api.md",
