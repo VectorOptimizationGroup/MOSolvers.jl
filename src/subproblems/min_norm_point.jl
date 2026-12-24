@@ -132,14 +132,15 @@ function min_norm_point!(γ::AbstractVector{T}, ws::MinNormPointWorkspace{T}, JF
     end
     tol = T(tol)
 
-    # Step 0: the point of least norm. A point at the rounding level of zero
-    # (‖p_i‖ ≤ max(tol, eps)·max‖p‖) is the answer to that level; excluding it also keeps 1/‖p_i‖
-    # finite below.
+    # Step 0: the point of least norm. A point whose norm underflows against the largest one
+    # (‖p_i‖ < √floatmin·max‖p‖) is taken as the origin, which is the answer; excluding it also
+    # keeps 1/‖p_i‖ finite below. A point that is only small is not the answer: the larger points
+    # can enter with weights of the order of ‖p_i‖/‖p_j‖ and change x by a fraction of ‖x‖.
     i0 = 1
     @inbounds for i in 2:m
         nrm[i] < nrm[i0] && (i0 = i)
     end
-    if nrm[i0] <= max(tol, eps(T)) * nmax
+    if nrm[i0] < sqrt(floatmin(T)) * nmax
         γ[i0] = one(T)
         return :optimal, 0
     end

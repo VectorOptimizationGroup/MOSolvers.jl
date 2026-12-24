@@ -37,8 +37,8 @@ message that contains `"minimum-norm point (Wolfe): "`.
   proportional to ``\|p_j\|`` times ``\|x\|`` plus the size of the corral
   points, with relative tolerance ``10\sqrt{\max(m,n)}`` times the machine
   epsilon of the type. A point ``x`` at the rounding level of zero therefore
-  passes the test. A gradient whose norm is at the rounding level of the
-  largest one gives its unit vector as ``\gamma``.
+  passes the test. A gradient whose norm underflows against the largest one
+  is taken as zero and gives its unit vector as ``\gamma``.
 - **Stopping.** A major cycle that does not decrease ``\|x\|``, which cannot
   happen in exact arithmetic, stops the method; the point found is accepted.
   The number of major cycles is limited, because it can grow exponentially

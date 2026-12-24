@@ -187,6 +187,19 @@ end
     γ, status, _ = wolfe(JF)
     tstar = -dot(a, b) / dot(b, b)
     @test solved(status) && θerror(JF, γ, -sum(abs2, big.(a) .+ big(tstar) .* big.(b)) / 2) <= 1e-12
+    # Norms spread beyond 1/eps with the answer off the shortest point: on the segment from
+    # p₁ = ε(1, 1) to p₂ = (-1, 1/2) the weight of p₂ is about 0.4ε and moves x by a third of ‖x‖.
+    for (T, ε) in ((Float64, 1e-16), (Float64, 1e-25), (Float32, 1f-8))
+        JF = T[ε ε; -1 0.5]
+        γ, status, iterations = wolfe(JF)
+        xerror = setprecision(BigFloat, 256) do
+            p1, p2 = big.(JF[1, :]), big.(JF[2, :])
+            xstar = p1 - dot(p1, p2 - p1) / dot(p2 - p1, p2 - p1) * (p2 - p1)
+            Float64(norm(big.(JF)' * big.(γ) - xstar) / norm(xstar))
+        end
+        @test solved(status) && on_simplex(γ) && iterations >= 1
+        @test xerror <= 100 * eps(T)
+    end
     # A zero gradient, and all gradients equal.
     JF = randn(rng, 9, 4); JF[5, :] .= 0
     γ, status, iterations = wolfe(JF)
