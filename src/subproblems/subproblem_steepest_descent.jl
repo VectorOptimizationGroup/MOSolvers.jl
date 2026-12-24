@@ -141,11 +141,9 @@ end
 # s_i = max(1, ‖∇f_i(x)‖_∞). In exact arithmetic ∇f_i'w = s_i·(∇f_i/s_i)'w ≤ -s_i‖w‖² < 0,
 # so w is a descent direction for every objective, and the scaled gradients have entries of
 # magnitude at most one, which keeps the rounding error of the slopes below that margin unless
-# w itself is negligible. The factors are those of the objective scaling (`scaleF`) of the
-# reference code of the conjugate gradient methods of Lucambio Pérez and Prudente (CGMOP,
-# `scalefactor.f90`), without its lower bound 1e-8 on 1/s_i and computed at the current point;
-# here they only replace a direction that fails the descent test, so every run in which v(x)
-# passes the test is unchanged.
+# w itself is negligible. The factors are computed at the current point and only replace a
+# direction that fails the descent test, so every run in which v(x) passes the test is
+# unchanged.
 
 """
     _scaled_descent_direction!(d, slopes, JF) -> Bool

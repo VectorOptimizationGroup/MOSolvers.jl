@@ -324,8 +324,8 @@ function _SteepestDescent_optimize!(result::OptimResult, f!::Function, Jf!::Func
         end
         if ls_result.status === :warning
             # Wolfe warning: the step is evaluated and the buffers are complete at alpha. Accept it,
-            # as the Fortran callers of the search do, unless the trial point is x (including
-            # alpha = 0): then stop as BackTracking does at such a point.
+            # unless the trial point is x (including alpha = 0): then stop as BackTracking does at
+            # such a point.
             if ls_result.x_trial == x
                 return _finalize_optimization!(result, options, total_start_time, :line_search_failure,
                                                "Line search failed: The trial point is indistinguishable from x ($(ls_result.reason))")
