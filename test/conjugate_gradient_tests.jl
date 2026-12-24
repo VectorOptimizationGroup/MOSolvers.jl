@@ -17,13 +17,13 @@ rosenbrock_cg = (x -> [100(x[2] - x[1]^2)^2 + (1 - x[1])^2],
 quiet_cg(; kw...) = ConjugateGradient_options(; verbose=0, kw...)
 steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])
 
-# The first line search of a run, called directly: d = v(x0), α₀ = min(max(1/‖v‖, 1), maxstep).
+# The first line search of a run, called directly: d = v(x0), α₀ = min(1/‖v‖, maxstep).
 function first_search(f, Jf, x0::AbstractVector{T}, spec) where {T}
     J, F = T.(Jf(x0)), T.(f(x0))
     v = steepest(J)
     vd!(Fy, Dy, y, d) = (Fy .= f(y); Dy .= T.(Jf(y)) * d; nothing)
     ls = configure_linesearch(spec, (Fy, y) -> error("unused"), copy(x0), copy(F); value_derivative! = vd!)
-    alpha0 = min(max(inv(norm(v)), one(T)), T(spec.maxstep))
+    alpha0 = min(inv(norm(v)), T(spec.maxstep))
     return perform_linesearch!(ls, x0, v, F; slopes=J * v, alpha0)
 end
 
@@ -31,7 +31,7 @@ end
     for kw in ((; beta=:FR), (; beta_factor=1.5), (; beta_factor=-0.1), (; beta_factor=NaN), (; max_iter=-1),
                (; opt_tol=-1.0), (; opt_tol=Inf), (; stationarity_norm=:l1), (; store_level=:all),
                (; print_interval=0), (; max_time=-1.0), (; initial_step_min=0.0), (; initial_step_min=1e2),
-               (; initial_step_max=Inf))
+               (; initial_step_max=Inf), (; first_step=:one))
         @test_throws ArgumentError ConjugateGradient_options(; kw...)
     end
     calls = Ref(0)
@@ -46,6 +46,12 @@ end
                                                  linesearch=Wolfe(minstep=2, maxstep=3, initial_step=InitialStatic(alpha=2)))
     @test calls[] == 0
     @test converged(ConjugateGradient(evalf, evalJf, [2.0], quiet_cg()))
+    for x0 in ([0.5], [2.0])  # ‖v(x₀)‖ ≤ 1: the two rules of the first step coincide; > 1: both converge
+        a = ConjugateGradient(evalf, evalJf, x0, quiet_cg())
+        b = ConjugateGradient(evalf, evalJf, x0, quiet_cg(first_step=:at_least_one))
+        @test converged(a) && converged(b)
+        x0[1] <= 1 && @test (a.x, a.iter) == (b.x, b.iter)
+    end
     @test MOSolvers.CONJUGATE_GRADIENT_LINESEARCH isa Wolfe
     ls = MOSolvers.CONJUGATE_GRADIENT_LINESEARCH
     @test (ls.condition, ls.c_1, ls.c_2, ls.minstep, ls.maxstep) == (:strong, 1e-4, 0.1, 1e-15, 1e10)
@@ -223,17 +229,17 @@ end
 end
 
 @testset "ConjugateGradient: failures of the line search" begin
-    # x0 = 0, v = 2, first trial x = 2 (α₀ = max(1/2, 1)).
+    # x0 = 0, v = 2, first trial x = 2 (first_step = :at_least_one: α₀ = max(1/2, 1)).
     Jf(x) = reshape([2(x[1] - 1)], 1, 1)
     throws(x) = x[1] > 1.5 ? error("outside the domain") : [(x[1] - 1)^2]
-    r = ConjugateGradient(throws, Jf, [0.0], quiet_cg())
+    r = ConjugateGradient(throws, Jf, [0.0], quiet_cg(first_step=:at_least_one))
     @test r.status === :evaluation_failure && occursin("Error evaluating F or its Jacobian", r.message)
     @test r.iter == 0 && r.x == [0.0] && r.n_f_evals == 2 && r.n_Jf_evals == 1
     jthrows(x) = x[1] > 1.5 ? error("outside the domain") : Jf(x)
-    r = ConjugateGradient(x -> [(x[1] - 1)^2], jthrows, [0.0], quiet_cg())
+    r = ConjugateGradient(x -> [(x[1] - 1)^2], jthrows, [0.0], quiet_cg(first_step=:at_least_one))
     @test r.status === :evaluation_failure && r.n_f_evals == 2 && r.n_Jf_evals == 2
     nonfinite(x) = x[1] > 1.5 ? [NaN] : [(x[1] - 1)^2]
-    r = ConjugateGradient(nonfinite, Jf, [0.0], quiet_cg())
+    r = ConjugateGradient(nonfinite, Jf, [0.0], quiet_cg(first_step=:at_least_one))
     @test r.status === :optimality_tolerance && r.iter == 1 && r.x ≈ [1.0] && r.n_f_evals == 3
     r = ConjugateGradient(x -> x[1] > 0 ? [NaN] : [1.0], Jf, [0.0], quiet_cg())
     @test r.status === :line_search_failure && startswith(r.message, "Line search failed")

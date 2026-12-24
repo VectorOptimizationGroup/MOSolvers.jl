@@ -20,11 +20,13 @@ Base.@kwdef struct ConjugateGradientOptions
     beta_factor::Union{Nothing,Real} = nothing
     initial_step_min::Real = 1e-2
     initial_step_max::Real = 1e2
+    first_step::Symbol = :inverse_norm
 
     function ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
-                                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max)
+                                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
+                                      first_step)
         options = new(Int(verbose), Int(max_iter), opt_tol, max_time, Int(print_interval), store_level,
-                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max)
+                      stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max, first_step)
         return _validate_conjugate_gradient_options(options)
     end
 end
@@ -48,10 +50,12 @@ struct ConjugateGradientParams{T<:AbstractFloat}
     beta_factor::Union{Nothing,T}
     initial_step_min::T
     initial_step_max::T
+    first_step::Symbol
 end
 
 # β rules of the conjugate gradient solver; only Dai–Yuan in this version.
 const CONJUGATE_GRADIENT_BETAS = (:DY,)
+const CONJUGATE_GRADIENT_FIRST_STEPS = (:at_least_one, :inverse_norm)
 
 """
     ConjugateGradient_options(; kw...)
@@ -78,15 +82,19 @@ Create a public `ConjugateGradientOptions` configuration object.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
+- `first_step::Symbol = :inverse_norm`: First trial step of the first iteration, before the bound
+  `maxstep` of the line search: `:inverse_norm` gives `1/‖v(x₀)‖`, the rule stated by Lucambio
+  Pérez and Prudente (2018); `:at_least_one` gives `max(1/‖v(x₀)‖, 1)`.
 
 # Returns
 - `ConjugateGradientOptions`: A public configuration object for the conjugate gradient solver.
 """
 function ConjugateGradient_options(; verbose=1, max_iter=10000, opt_tol=nothing, max_time=3600.0, print_interval=1,
                                    store_level=:none, stationarity_norm=:euclidean, beta=:DY, beta_factor=nothing,
-                                   initial_step_min=1e-2, initial_step_max=1e2)
+                                   initial_step_min=1e-2, initial_step_max=1e2, first_step=:inverse_norm)
     return ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
-                                    stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max)
+                                    stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
+                                    first_step)
 end
 
 function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
@@ -102,6 +110,8 @@ function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
     _check_beta_factor(options.beta_factor)
     _check_cg_opt_tol(options.opt_tol)
     _check_initial_step_bounds(options.initial_step_min, options.initial_step_max)
+    options.first_step in CONJUGATE_GRADIENT_FIRST_STEPS ||
+        throw(ArgumentError("`first_step` must be one of $(CONJUGATE_GRADIENT_FIRST_STEPS); got $(repr(options.first_step))."))
     return options
 end
 
@@ -129,7 +139,7 @@ function _convert_conjugate_gradient_options(::Type{T}, options::ConjugateGradie
     _check_initial_step_bounds(step_min, step_max)
     return ConjugateGradientParams{T}(options.verbose, options.max_iter, opt_tol, Float64(options.max_time),
                                       options.print_interval, options.store_level, options.stationarity_norm,
-                                      options.beta, beta_factor, step_min, step_max)
+                                      options.beta, beta_factor, step_min, step_max, options.first_step)
 end
 
 """
@@ -292,7 +302,8 @@ the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),
 
 and `xₖ₊₁ = xₖ + αₖdₖ`, where `αₖ` satisfies the strong Wolfe conditions. The first trial step
-is `min(max(1/‖d₀‖, 1), maxstep)` in the first iteration and
+is `min(1/‖d₀‖, maxstep)` in the first iteration (`min(max(1/‖d₀‖, 1), maxstep)` with
+`first_step = :at_least_one`) and
 `αₖ₋₁·f(xₖ₋₁, dₖ₋₁)/f(xₖ, dₖ)` afterwards, truncated to
 `[initial_step_min, min(initial_step_max, maxstep)]` (the upper bound prevails).
 
@@ -467,7 +478,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
         theta_dir = maximum(state.slopes)
 
         alpha0 = if first_iteration
-            min(max(inv(norm(state.d)), one(T)), maxstep)
+            min(options.first_step === :at_least_one ? max(inv(norm(state.d)), one(T)) : inv(norm(state.d)), maxstep)
         else
             min(max(state.alpha_prev * state.theta_dir_prev / theta_dir, options.initial_step_min),
                 options.initial_step_max, maxstep)

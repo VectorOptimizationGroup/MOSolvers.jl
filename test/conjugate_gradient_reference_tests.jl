@@ -15,11 +15,11 @@ ref_eta(::Type{T}, eta) where {T} = eta === nothing ? T(0.99) * (1 - T(REF_WOLFE
 
 steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])
 
-# First trial step: min(max(1/‖v₀‖, 1), maxstep) at k = 0, then αₖ₋₁Θₖ₋₁/Θₖ truncated to
+# First trial step: min(1/‖v₀‖, maxstep) at k = 0, then αₖ₋₁Θₖ₋₁/Θₖ truncated to
 # [1e-2, min(1e2, maxstep)], the upper bound prevailing.
 function ref_alpha0(::Type{T}, k, nv, alpha_prev, theta_prev, theta) where {T}
     maxstep = T(REF_WOLFE.maxstep)
-    k == 0 && return min(max(inv(nv), one(T)), maxstep)
+    k == 0 && return min(inv(nv), maxstep)
     return min(max(alpha_prev * theta_prev / theta, T(1e-2)), min(T(1e2), maxstep))
 end
 
