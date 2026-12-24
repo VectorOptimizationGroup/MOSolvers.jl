@@ -60,6 +60,12 @@
   `[minstep, maxstep]` that contains 1 and, with `initial_step = :bb`, `[bb_min, bb_max]`.
   `CondG` and `ProxGrad` reject `Wolfe` with an `ArgumentError`; the `BackTracking` default of
   every solver is unchanged.
+- `ConjugateGradient_options(first_step=:inverse_norm | :at_least_one)`: first trial step of the
+  first iteration, before the bound `maxstep` of the line search. `:inverse_norm` (default) gives
+  `1/‖v(x₀)‖`, the rule of Lucambio Pérez and Prudente (2018); `:at_least_one` gives
+  `max(1/‖v(x₀)‖, 1)`, the former rule.
+- Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
+  direction was that of the scaled objectives (see Changed); 0 for the other solvers.
 
 ### Changed
 
@@ -74,6 +80,15 @@
   (also limited to 10 000 iterations) and in the CondG subproblem (at most 5 s, the former
   limit). With no time left, each keeps its own limits, so the initial test still runs with
   `max_time = 0`.
+- `ConjugateGradient`: the first trial step of the first iteration is `1/‖v(x₀)‖` instead of
+  `max(1/‖v(x₀)‖, 1)`. Runs with `‖v(x₀)‖ > 1` change; `first_step=:at_least_one` restores the
+  former rule.
+- `ConjugateGradient_options`: the default `max_iter` is 10000 instead of 5000.
+- `SteepestDescent` and `ConjugateGradient`: when `v(x)` fails the descent test, which happens in
+  floating point when some gradient is many orders of magnitude larger than `‖v(x)‖`, the
+  iteration uses the steepest descent direction of the objectives scaled by
+  `1/max(1, ‖∇fᵢ(x)‖∞)` and stops with `:numerical_failure` only if that one fails too. Such
+  runs formerly stopped with `:numerical_failure`.
 
 ### Fixed
 
