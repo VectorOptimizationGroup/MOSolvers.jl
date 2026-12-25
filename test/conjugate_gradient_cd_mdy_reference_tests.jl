@@ -343,14 +343,16 @@ end
 # Properties on a seeded net of problems, besides the comparison with the reference. The
 # direction of each iteration is rebuilt from the iterates of the solver: dₖ is v(xₖ) (restart)
 # or v(xₖ) + βdₖ₋₁ with the β of the article, whichever is parallel to xₖ₊₁ - xₖ. Then
-# f(xₖ, dₖ) < 0, no objective increases, and the sufficient descent condition of the rule holds
-# (trivially on a restart).
+# f(xₖ, dₖ) < 0, no objective increases in a step of a search that ends without a warning, and the
+# sufficient descent condition of the rule holds (trivially on a restart).
 #
 # Two limits of the rebuilt direction, both met in Float32. A step of the size of the rounding
 # of xₖ (‖xₖ₊₁ - xₖ‖ below eps·‖xₖ‖/√tol; they come from searches that end with a warning) has no
 # direction to compare, and the test of the direction skips it. And the Armijo condition holds
 # in floating point with an equality when c_1·α·f(xₖ, dₖ) is below the rounding of fᵢ(xₖ), so
-# the decrease of the objectives is tested with ≤.
+# the decrease of the objectives is tested with ≤. A search that ends with a warning has not
+# verified that condition at the step that the solver accepts, where an objective may increase:
+# these steps, marked by the reference (`warned`), are left out of the test of the decrease.
 function random_problem(rng, n, m, convex)
     As = [(Q = randn(rng, n, n); Q' * Q / n + I / 10) for _ in 1:m]
     as = [randn(rng, n) for _ in 1:m]
@@ -361,7 +363,7 @@ function random_problem(rng, n, m, convex)
     return f, Jf
 end
 
-function check_properties(f, Jf, r, rule, par, ::Type{T}) where {T}
+function check_properties(f, Jf, r, rule, par, warned, ::Type{T}) where {T}
     p = rule_parameter(T, rule, par, SEARCH)
     c = descent_constant(T, rule, par, SEARCH)
     tol = tol_of(T)
@@ -398,7 +400,7 @@ function check_properties(f, Jf, r, rule, par, ::Type{T}) where {T}
         θ = fdir(J, d)
         ok_descent &= θ < 0
         ok_sufficient &= θ <= c * fxv + tol * abs(fxv)
-        ok_decrease &= all(f(xs[k+1]) .<= f(x))
+        ok_decrease &= get(warned, k, false) || all(f(xs[k+1]) .<= f(x))
         dprev, θprev = d, θ
     end
     @test ok_dir
@@ -432,8 +434,9 @@ const STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :evalu
             fT, JT, xT = typed(T, f, Jf, x0)
             r, calls = solve(fT, JT, xT, rule; par, max_iter)
             @test eltype(r.x) === T && r.status in STATUSES
-            compare(r, calls, reference(fT, JT, xT, rule; par, max_iter); rtol=rtol_of(T))
-            check_properties(fT, JT, r, rule, par, T)
+            ref = reference(fT, JT, xT, rule; par, max_iter)
+            compare(r, calls, ref; rtol=rtol_of(T))
+            check_properties(fT, JT, r, rule, par, ref.warned, T)
         end
     end
 end
