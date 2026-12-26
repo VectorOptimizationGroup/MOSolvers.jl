@@ -215,7 +215,7 @@ function _solver_header_pairs(options::ConjugateGradientParams)
     else
         "Beta Factor (η)" => (options.beta === :CD ? "0.99(1-σ)" : "0.99(1-σ)/(1+σ)")
     end
-    return Pair{String,String}[
+    pairs = Pair{String,String}[
         "Optimality Tol" => @sprintf("%.2e", options.opt_tol),
         "Store Level" => string(options.store_level),
         "Stationarity Norm" => string(options.stationarity_norm),
@@ -223,6 +223,9 @@ function _solver_header_pairs(options::ConjugateGradientParams)
         parameter,
         "Initial Step" => @sprintf("[%.0e, %.0e]", options.initial_step_min, options.initial_step_max),
     ]
+    options.sufficient_descent_factor === nothing ||
+        push!(pairs, "Descent Factor" => @sprintf("%.2e", options.sufficient_descent_factor))
+    return pairs
 end
 
 """

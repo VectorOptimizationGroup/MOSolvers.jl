@@ -5,7 +5,8 @@ Public configuration object for the multiobjective nonlinear conjugate gradient 
 
 `ConjugateGradientOptions` does not choose the solver's floating-point type. Numeric solver
 options are converted once at the solver boundary to match the element type of `x0`; the
-defaults of `beta_factor`, `tau`, `sufficient_descent` and `opt_tol` (`nothing`) are resolved there. The execution-time
+defaults of `beta_factor`, `tau`, `sufficient_descent`, `sufficient_descent_factor` and `opt_tol`
+(`nothing`) are resolved there. The execution-time
 limit is measured in seconds and converted separately to `Float64`.
 """
 Base.@kwdef struct ConjugateGradientOptions
@@ -23,13 +24,14 @@ Base.@kwdef struct ConjugateGradientOptions
     first_step::Symbol = :inverse_norm
     tau::Union{Nothing,Real} = nothing
     sufficient_descent::Union{Nothing,Real} = nothing
+    sufficient_descent_factor::Union{Nothing,Real} = nothing
 
     function ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                       stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                      first_step, tau, sufficient_descent)
+                                      first_step, tau, sufficient_descent, sufficient_descent_factor)
         options = new(Int(verbose), Int(max_iter), opt_tol, max_time, Int(print_interval), store_level,
                       stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max, first_step, tau,
-                      sufficient_descent)
+                      sufficient_descent, sufficient_descent_factor)
         return _validate_conjugate_gradient_options(options)
     end
 end
@@ -39,7 +41,8 @@ end
 
 Parameters of the conjugate gradient solver in the element type `T` of `x0`; see
 [`ConjugateGradient_options`](@ref) for the meaning of each field. `opt_tol` is resolved;
-`beta_factor`, `tau` and `sufficient_descent` stay `nothing` when the default of the β rule applies.
+`beta_factor`, `tau`, `sufficient_descent` and `sufficient_descent_factor` stay `nothing` when the
+default of the β rule applies.
 """
 struct ConjugateGradientParams{T<:AbstractFloat}
     verbose::Int
@@ -56,6 +59,7 @@ struct ConjugateGradientParams{T<:AbstractFloat}
     first_step::Symbol
     tau::Union{Nothing,T}
     sufficient_descent::Union{Nothing,T}
+    sufficient_descent_factor::Union{Nothing,T}
 end
 
 # β rules of the conjugate gradient solver: Dai–Yuan, conjugate descent, modified Dai–Yuan,
@@ -93,9 +97,13 @@ Create a public `ConjugateGradientOptions` configuration object.
 - `tau::Union{Nothing,Real} = nothing`: Parameter `τ ≥ 1` of `β^mDY`, accepted only with
   `beta = :mDY`; `nothing` means `τ = 1.02`. `τ = 1` gives the Dai–Yuan parameter without the factor.
 - `sufficient_descent::Union{Nothing,Real} = nothing`: Constant `c ∈ (0, 1]` of the sufficient
-  descent test `f(xₖ, dₖ) ≤ 0.99c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus` and
+  descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus` and
   `beta = :HSplus`; `nothing` means `c = 0.4`. With `c = 1`, a direction that fails the test is
   replaced by `v(xₖ)` without repeating the line search.
+- `sufficient_descent_factor::Union{Nothing,Real} = nothing`: Factor `ρ ∈ (0, 1]` that relaxes the
+  sufficient descent test to `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`
+  and `beta = :HSplus`; `nothing` means `ρ = 1`, the test as stated above. The upper tolerance of a
+  repeated line search uses `c` without the factor.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
@@ -109,10 +117,10 @@ Create a public `ConjugateGradientOptions` configuration object.
 function ConjugateGradient_options(; verbose=1, max_iter=10000, opt_tol=nothing, max_time=3600.0, print_interval=1,
                                    store_level=:none, stationarity_norm=:euclidean, beta=:DY, beta_factor=nothing,
                                    initial_step_min=1e-2, initial_step_max=1e2, first_step=:inverse_norm,
-                                   tau=nothing, sufficient_descent=nothing)
+                                   tau=nothing, sufficient_descent=nothing, sufficient_descent_factor=nothing)
     return ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                     stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                    first_step, tau, sufficient_descent)
+                                    first_step, tau, sufficient_descent, sufficient_descent_factor)
 end
 
 function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
@@ -128,13 +136,14 @@ function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
     _check_beta_factor(options.beta_factor)
     _check_tau(options.tau)
     _check_sufficient_descent(options.sufficient_descent)
+    _check_sufficient_descent_factor(options.sufficient_descent_factor)
     tested = options.beta in CONJUGATE_GRADIENT_TESTED_BETAS
     (options.beta === :mDY || tested ? options.beta_factor === nothing : true) &&
         (options.beta === :mDY || options.tau === nothing) &&
-        (tested || options.sufficient_descent === nothing) ||
+        (tested || options.sufficient_descent === nothing && options.sufficient_descent_factor === nothing) ||
         throw(ArgumentError("`beta = :DY` and `beta = :CD` take only `beta_factor`, `beta = :mDY` takes " *
                             "only `tau`, and `beta = :PRPplus` and `beta = :HSplus` take only " *
-                            "`sufficient_descent`."))
+                            "`sufficient_descent` and `sufficient_descent_factor`."))
     _check_cg_opt_tol(options.opt_tol)
     _check_initial_step_bounds(options.initial_step_min, options.initial_step_max)
     options.first_step in CONJUGATE_GRADIENT_FIRST_STEPS ||
@@ -153,6 +162,10 @@ _check_tau(tau) = isfinite(tau) && tau >= one(tau) ? nothing :
 _check_sufficient_descent(::Nothing) = nothing
 _check_sufficient_descent(c) = zero(c) < c <= one(c) ? nothing :
     throw(ArgumentError("`sufficient_descent` must be `nothing` or a real number in (0, 1]."))
+
+_check_sufficient_descent_factor(::Nothing) = nothing
+_check_sufficient_descent_factor(rho) = zero(rho) < rho <= one(rho) ? nothing :
+    throw(ArgumentError("`sufficient_descent_factor` must be `nothing` or a real number in (0, 1]."))
 
 _check_cg_opt_tol(::Nothing) = nothing
 _check_cg_opt_tol(tol) = isfinite(tol) && tol >= zero(tol) ? nothing :
@@ -174,12 +187,15 @@ function _convert_conjugate_gradient_options(::Type{T}, options::ConjugateGradie
     _check_tau(tau)
     sufficient_descent = options.sufficient_descent === nothing ? nothing : T(options.sufficient_descent)
     _check_sufficient_descent(sufficient_descent)
+    sufficient_descent_factor = options.sufficient_descent_factor === nothing ? nothing :
+                                T(options.sufficient_descent_factor)
+    _check_sufficient_descent_factor(sufficient_descent_factor)
     step_min, step_max = T(options.initial_step_min), T(options.initial_step_max)
     _check_initial_step_bounds(step_min, step_max)
     return ConjugateGradientParams{T}(options.verbose, options.max_iter, opt_tol, Float64(options.max_time),
                                       options.print_interval, options.store_level, options.stationarity_norm,
                                       options.beta, beta_factor, step_min, step_max, options.first_step, tau,
-                                      sufficient_descent)
+                                      sufficient_descent, sufficient_descent_factor)
 end
 
 """
@@ -222,14 +238,18 @@ struct _mDYRule{T<:AbstractFloat}
     tau::T
 end
 
-# β of Polak–Ribière–Polyak truncated at zero, with the constant c of the sufficient descent test.
+# β of Polak–Ribière–Polyak truncated at zero, with the constant c of the sufficient descent test
+# and the factor of c in that test.
 struct _PRPRule{T<:AbstractFloat}
     c::T
+    factor::T
 end
 
-# β of Hestenes–Stiefel truncated at zero, with the constant c of the sufficient descent test.
+# β of Hestenes–Stiefel truncated at zero, with the constant c of the sufficient descent test and
+# the factor of c in that test.
 struct _HSRule{T<:AbstractFloat}
     c::T
+    factor::T
 end
 
 # Rules whose direction must pass the sufficient descent test.
@@ -241,12 +261,13 @@ const _TestedRule = Union{_PRPRule,_HSRule}
 β rule of the run, by `params.beta`. `:DY`: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with
 `σ = T(linesearch.c_2)` when `beta_factor` is `nothing`. `:CD`: `η = beta_factor`, or
 `0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. `:PRPplus` and `:HSplus`: `c = sufficient_descent`,
-or `0.4`.
+or `0.4`, and `factor = sufficient_descent_factor`, or `1`.
 """
 function _conjugate_gradient_rule(params::ConjugateGradientParams{T}, linesearch) where {T}
     if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
         c = params.sufficient_descent === nothing ? T(0.4) : params.sufficient_descent
-        return params.beta === :PRPplus ? _PRPRule{T}(c) : _HSRule{T}(c)
+        factor = params.sufficient_descent_factor === nothing ? one(T) : params.sufficient_descent_factor
+        return params.beta === :PRPplus ? _PRPRule{T}(c, factor) : _HSRule{T}(c, factor)
     end
     params.beta === :mDY && return _mDYRule{T}(params.tau === nothing ? T(1.02) : params.tau)
     if params.beta === :CD
@@ -356,17 +377,14 @@ function _conjugate_beta(rule::_HSRule, state)
                            state.theta_dir_prev)
 end
 
-# Factor of the constant c in the sufficient descent test; the upper tolerance uses c itself.
-const _SUFFICIENT_DESCENT_SAFETY = 0.99
-
 """
     _direction_test(rule, state) -> Symbol
 
 Test of a conjugate direction, with `state.slopes = JF(xₖ)·dₖ` and `state.work = JF(xₖ)·v(xₖ)`.
 The Dai–Yuan, conjugate descent and modified Dai–Yuan rules have no test: `:accept`.
 
-The other rules accept the direction when `f(xₖ, dₖ) ≤ 0.99c·f(xₖ, v(xₖ))`. When the test
-fails, the upper tolerance of the next search from `xₖ₋₁` is
+The other rules accept the direction when `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, with `ρ = rule.factor`.
+The upper tolerance uses `c` without the factor. When the test fails, the upper tolerance of the next search from `xₖ₋₁` is
 
     ε = min(-0.75(1 - c)·f(xₖ, v(xₖ))/βₖ, f(xₖ, dₖ₋₁)/2),
 
@@ -378,7 +396,7 @@ _direction_test(::Union{_DYRule,_CDRule,_mDYRule}, state) = :accept
 function _direction_test(rule::Union{_PRPRule{T},_HSRule{T}}, state) where {T}
     all(isfinite, state.slopes) || return :restart
     fxv = maximum(state.work)
-    maximum(state.slopes) <= T(_SUFFICIENT_DESCENT_SAFETY) * rule.c * fxv && return :accept
+    maximum(state.slopes) <= rule.factor * rule.c * fxv && return :accept
     upper_tol = min(-T(0.75) * (one(T) - rule.c) * fxv / state.beta, state.fdprev / 2)
     upper_tol >= eps(T) / 2 || return :restart
     state.upper_tol = upper_tol
@@ -553,7 +571,8 @@ parameter is `βₖ = max(βₖ^PRP, 0)` and `βₖ = max(βₖ^HS, 0)`, also fr
 These two rules use the Wolfe conditions with an upper tolerance and the scheme of Algorithm 1
 of Gonçalves and Prudente (Comput. Optim. Appl., 2020). The step to `xₖ` first satisfies the
 standard Wolfe conditions. The direction `dₖ` is accepted when it passes the sufficient descent
-test `f(xₖ, dₖ) ≤ 0.99c·f(xₖ, v(xₖ))`, with `c = sufficient_descent`. Otherwise the line search
+test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with `c = sufficient_descent` (`sufficient_descent_factor`
+relaxes the test to `ρc` in place of `c`). Otherwise the line search
 from `xₖ₋₁` along `dₖ₋₁` is repeated with the condition `f(xₖ, dₖ₋₁) ≤ ε`, where
 
     ε = min(-0.75(1 - c)·f(xₖ, v(xₖ))/βₖ, f(xₖ, dₖ₋₁)/2)
