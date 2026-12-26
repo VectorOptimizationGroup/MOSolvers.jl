@@ -204,7 +204,11 @@ function _global_header_pairs(options::ConjugateGradientParams, n::Int, m::Int)
 end
 
 function _solver_header_pairs(options::ConjugateGradientParams)
-    parameter = if options.beta === :mDY
+    parameter = if options.beta in CONJUGATE_GRADIENT_TESTED_BETAS
+        # Short label: the two-column header box abbreviates a longer item.
+        "Suff. Descent (c)" => (options.sufficient_descent === nothing ? "0.4" :
+                                @sprintf("%.2e", options.sufficient_descent))
+    elseif options.beta === :mDY
         "Beta Parameter (τ)" => (options.tau === nothing ? "1.02" : @sprintf("%.2e", options.tau))
     elseif options.beta_factor !== nothing
         "Beta Factor (η)" => @sprintf("%.2e", options.beta_factor)

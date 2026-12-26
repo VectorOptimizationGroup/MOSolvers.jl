@@ -128,22 +128,29 @@ end
 
 Reject, before any evaluation, a line search that ConjugateGradient cannot use: not a `Wolfe`
 (`BackTracking` gives neither the strong Wolfe conditions nor the directional derivatives at
-the accepted point that the β rules need), a `Wolfe` with `condition = :standard`, or one whose `minstep` exceeds
-`params.initial_step_min` or 1 in the element type of `params` (every initial step of the
-solver is then in `[minstep, maxstep]`).
+the accepted point that the β rules need), a `Wolfe` whose `condition` is not the one of the β
+rule (`:tolerance` for the rules with the sufficient descent test, `:strong` for the others), or
+one whose `minstep` exceeds `params.initial_step_min` or 1 in the element type of `params` (every
+initial step of the solver is then in `[minstep, maxstep]`).
 """
 function check_conjugate_gradient_linesearch(linesearch::Wolfe, params)
     T = typeof(params.initial_step_min)
-    linesearch.condition === :strong ||
-        throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the strong Wolfe conditions: " *
-                            "use `Wolfe(condition = :strong)`."))
+    if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
+        linesearch.condition === :tolerance ||
+            throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the Wolfe conditions " *
+                                "with an upper tolerance: use `Wolfe(condition = :tolerance)`."))
+    else
+        linesearch.condition === :strong ||
+            throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the strong Wolfe conditions: " *
+                                "use `Wolfe(condition = :strong)`."))
+    end
     T(linesearch.minstep) <= min(params.initial_step_min, one(T)) ||
         throw(ArgumentError("The `minstep` of `linesearch` must not exceed `initial_step_min` nor 1."))
     return nothing
 end
 
 check_conjugate_gradient_linesearch(::BackTracking, params) =
-    throw(ArgumentError("ConjugateGradient requires `Wolfe`: the β rules need the strong Wolfe conditions " *
+    throw(ArgumentError("ConjugateGradient requires `Wolfe`: the β rules need a curvature condition " *
                         "and the directional derivatives at the accepted point, which `BackTracking` " *
                         "does not give."))
 

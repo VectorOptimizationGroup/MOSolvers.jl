@@ -38,6 +38,8 @@ Container structure holding the results produced by an optimization solver.
   reset to the steepest descent direction `v(x)` (restarts); 0 for the other solvers.
 - `n_scaled_directions::Int`: SteepestDescent and ConjugateGradient only: iterations whose direction
   was that of the scaled objectives, used when `v(x)` fails the descent test; 0 for the other solvers.
+- `n_repeated_searches::Int`: ConjugateGradient with `beta = :PRPplus` or `:HSplus` only: line
+  searches repeated with an upper tolerance after a failed sufficient descent test; 0 otherwise.
 - `status::Symbol`: Termination cause; see [`converged`](@ref).
 - `message::String`: Human-readable termination or error message.
 """
@@ -68,6 +70,7 @@ mutable struct OptimResult{T<:AbstractFloat}
     n_sigma_doublings::Int
     n_restarts::Int
     n_scaled_directions::Int
+    n_repeated_searches::Int
     status::Symbol
     message::String
 end
@@ -105,6 +108,7 @@ function OptimResult(x0::AbstractVector{T}, Fval::AbstractVector{T}) where {T<:A
         0,                      # n_sigma_doublings
         0,                      # n_restarts
         0,                      # n_scaled_directions
+        0,                      # n_repeated_searches
         :not_started,           # status
         "Optimization not started")  # message
 end
