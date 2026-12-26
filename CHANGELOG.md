@@ -78,11 +78,14 @@
   These two rules follow the scheme of Algorithm 1 of Gonçalves and Prudente (2020). The line
   search is `Wolfe(condition=:tolerance)` of MultiObjectiveLineSearches (`main`, `59e007a` or
   later), and the new constant `CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH` is its default. A
-  direction is accepted when `f(xₖ, dₖ) ≤ 0.99c·f(xₖ, v(xₖ))`, with the new option
-  `sufficient_descent` (`c` in `(0, 1]`, default `0.4`). Otherwise the line search from `xₖ₋₁` is
+  direction is accepted when `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with the new option
+  `sufficient_descent` (`c` in `(0, 1]`, default `0.4`). The new option
+  `sufficient_descent_factor` (`ρ` in `(0, 1]`, default `1`) relaxes the test to `ρc` in place of
+  `c`. Otherwise the line search from `xₖ₋₁` is
   repeated with the upper tolerance `ε = min(-0.75(1 - c)·f(xₖ, v(xₖ))/βₖ, f(xₖ, dₖ₋₁)/2)`, or,
   when `ε < eps(T)/2`, the direction restarts at `xₖ`. `beta_factor` and `tau` must be `nothing`
-  with these rules, and `sufficient_descent` with the others. The default of the keyword
+  with these rules, and `sufficient_descent` and `sufficient_descent_factor` with the others. The
+  default of the keyword
   `linesearch` of `ConjugateGradient` is now `nothing`, the default line search of the rule.
   Runs with `beta = :DY`, `:CD` and `:mDY` are unchanged.
 - Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus` or `:HSplus`): line

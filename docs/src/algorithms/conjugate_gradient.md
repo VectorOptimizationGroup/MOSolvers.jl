@@ -137,7 +137,7 @@ parameter ``\beta_{k,\ell}`` at this point and the direction
 ``d^{k,\ell}=v(x^{k,\ell})+\beta_{k,\ell}\,d^{k-1}``. If
 
 ```math
-f(x^{k,\ell},d^{k,\ell})\le 0.99\,c\,f(x^{k,\ell},v(x^{k,\ell})),
+f(x^{k,\ell},d^{k,\ell})\le c\,f(x^{k,\ell},v(x^{k,\ell})),
 ```
 
 then ``x^k=x^{k,\ell}`` and ``d^k=d^{k,\ell}``. Otherwise the next round
@@ -155,6 +155,16 @@ halved at each round.
 
 The constant ``c\in(0,1]`` is the option `sufficient_descent`. Its default,
 ``c=0.4``, is the value of the experiments of that article.
+
+The option `sufficient_descent_factor` relaxes the test. With the factor
+``\rho\in(0,1]``, the direction is accepted when
+
+```math
+f(x^{k,\ell},d^{k,\ell})\le \rho\,c\,f(x^{k,\ell},v(x^{k,\ell})).
+```
+
+The tolerance ``\varepsilon_{\ell+1}`` uses ``c`` without the factor. The
+default, ``\rho=1``, is the test of [Goncalves2020Extension](@cite).
 
 The search is not repeated when ``\varepsilon_{\ell+1}<\varepsilon_T/2``,
 where ``\varepsilon_T`` is the machine epsilon of the type of `x0`. In this
@@ -282,6 +292,7 @@ by a linear program. The direction is the same in both cases.
 | `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD` |
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
 | `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus` and `:HSplus`; `nothing` means ``0.4`` |
+| `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of `:PRPplus` and `:HSplus` to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert v(x^0)\rVert``) or `:at_least_one` (``\max(1/\lVert v(x^0)\rVert,\,1)``) |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
@@ -356,10 +367,11 @@ descent direction available). See [Results and stopping](@ref).
       [Sufficient descent test](@ref cg-sufficient-descent), with the Wolfe
       conditions with an upper tolerance and ``c=0.4``. That article states
       the scheme for the Hager–Zhang parameter and also uses it with the
-      Hestenes–Stiefel parameter. Two points of the solver are not in its
-      statement. The test uses ``0.99\,c`` in place of ``c``, while the
-      tolerance ``\varepsilon`` uses ``c``. The line search is not repeated
-      when the tolerance is below ``\varepsilon_T/2``.
+      Hestenes–Stiefel parameter. The default test is the one of that
+      article, and the option `sufficient_descent_factor` relaxes it. One
+      point of the solver is not in the statement of the scheme: the line
+      search is not repeated when the tolerance is below
+      ``\varepsilon_T/2``.
     - **Descent safeguard.** In exact arithmetic, ``v(x)`` is a descent
       direction for every objective. In floating point, the test
       ``f(x,v(x))<0`` can fail when some gradient is many orders of
