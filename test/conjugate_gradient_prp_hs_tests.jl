@@ -4,7 +4,7 @@ using LinearAlgebra
 using Test
 
 # Unit tests of the Polak–Ribière–Polyak (PRP+) and Hestenes–Stiefel (HS+) β rules of
-# ConjugateGradient: validation, defaults, β by hand, the sufficient descent test, the line
+# ConjugateGradient: validation, defaults, β by hand, the sufficient descent test and its factor, the line
 # search repeated with an upper tolerance, runs and the scalar case m = 1.
 
 rosen_p3(x) = 100(x[2] - x[1]^2)^2 + (1 - x[1])^2
@@ -79,11 +79,18 @@ end
                (; beta=:HSplus, sufficient_descent=1.5), (; beta=:HSplus, sufficient_descent=NaN),
                (; beta=:PRPplus, sufficient_descent=Inf), (; sufficient_descent=0.4), (; beta=:DY, sufficient_descent=0.4),
                (; beta=:CD, sufficient_descent=0.4), (; beta=:mDY, sufficient_descent=0.4),
+               (; beta=:PRPplus, sufficient_descent_factor=0), (; beta=:HSplus, sufficient_descent_factor=-0.5),
+               (; beta=:PRPplus, sufficient_descent_factor=1.01), (; beta=:HSplus, sufficient_descent_factor=NaN),
+               (; beta=:PRPplus, sufficient_descent_factor=Inf), (; sufficient_descent_factor=0.99),
+               (; beta=:DY, sufficient_descent_factor=0.99), (; beta=:CD, sufficient_descent_factor=1),
+               (; beta=:mDY, sufficient_descent_factor=0.99),
                (; beta=:PRP), (; beta=:HS), (; beta=:prpplus), (; beta=Symbol("PRP+")), (; beta=:HZ))
         @test_throws ArgumentError ConjugateGradient_options(; kw...)
     end
     for kw in ((; beta=:PRPplus), (; beta=:HSplus), (; beta=:PRPplus, sufficient_descent=1),
-               (; beta=:HSplus, sufficient_descent=0.1), (; beta=:HSplus, sufficient_descent=1 // 4))
+               (; beta=:HSplus, sufficient_descent=0.1), (; beta=:HSplus, sufficient_descent=1 // 4),
+               (; beta=:PRPplus, sufficient_descent_factor=0.99), (; beta=:HSplus, sufficient_descent_factor=1),
+               (; beta=:HSplus, sufficient_descent=0.1, sufficient_descent_factor=1 // 2))
         @test ConjugateGradient_options(; kw...) isa MOSolvers.ConjugateGradientOptions
     end
     calls = Ref(0)
@@ -92,6 +99,9 @@ end
     # c = 1e-50 is positive in Float64 and zero in Float32
     @test ConjugateGradient_options(beta=:PRPplus, sufficient_descent=1e-50).sufficient_descent == 1e-50
     @test_throws ArgumentError ConjugateGradient(evalf, evalJf, [2.0f0], quiet_p3(beta=:PRPplus, sufficient_descent=1e-50))
+    @test ConjugateGradient_options(beta=:HSplus, sufficient_descent_factor=1e-50).sufficient_descent_factor == 1e-50
+    @test_throws ArgumentError ConjugateGradient(evalf, evalJf, [2.0f0],
+                                                 quiet_p3(beta=:HSplus, sufficient_descent_factor=1e-50))
     tolerance = Wolfe(condition=:tolerance)
     for beta in tested_p3
         for linesearch in (Wolfe(), Wolfe(condition=:strong), Wolfe(condition=:standard))
@@ -115,7 +125,7 @@ end
     end
 end
 
-@testset "ConjugateGradient PRP+ and HS+: defaults of c and of the line search" begin
+@testset "ConjugateGradient PRP+ and HS+: defaults of c, of its factor and of the line search" begin
     params(T; kw...) = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(; kw...))
     rule(T, ls; kw...) = MOSolvers._conjugate_gradient_rule(params(T; kw...), ls)
     strong, tolerance = MOSolvers.CONJUGATE_GRADIENT_LINESEARCH, MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
@@ -128,6 +138,11 @@ end
             @test rule(T, Wolfe(condition=:tolerance, c_2=0.5); beta).c === T(0.4)
             @test rule(T, tolerance; beta, sufficient_descent=0.25).c === T(0.25)
             @test rule(T, tolerance; beta, sufficient_descent=1).c === one(T)
+            # The factor of c in the test: 1 by default, so that the test is f(x, d) ≤ c·f(x, v)
+            @test rule(T, tolerance; beta).factor === one(T)
+            @test rule(T, tolerance; beta, sufficient_descent=0.25).factor === one(T)
+            @test rule(T, tolerance; beta, sufficient_descent_factor=0.99).factor === T(0.99)
+            @test rule(T, tolerance; beta, sufficient_descent_factor=0.99).c === T(0.4)
             @test MOSolvers._conjugate_gradient_linesearch(nothing, params(T; beta)) === tolerance
             # Header of the run (`verbose > 0`): c and no parameter of the other rules
             header = MOSolvers._solver_header_pairs(params(T; beta))
@@ -135,6 +150,9 @@ end
             @test ("Suff. Descent (c)" => "2.50e-01") in
                   MOSolvers._solver_header_pairs(params(T; beta, sufficient_descent=0.25))
             @test !any(p -> startswith(first(p), "Beta Factor") || startswith(first(p), "Beta Parameter"), header)
+            @test !any(p -> first(p) == "Descent Factor", header)
+            @test ("Descent Factor" => "9.90e-01") in
+                  MOSolvers._solver_header_pairs(params(T; beta, sufficient_descent_factor=0.99))
             @test MOSolvers._conjugate_gradient_linesearch(strong, params(T; beta)) === strong
         end
         for beta in (:DY, :CD, :mDY)
@@ -146,11 +164,11 @@ end
 @testset "ConjugateGradient: β of Polak–Ribière–Polyak and of Hestenes–Stiefel, truncated at zero" begin
     beta = MOSolvers._conjugate_beta
     for T in (Float64, Float32)
-        # PRP+: β = max((-f(x, v) + f(x_prev, v))/(-f(x_prev, v_prev)), 0); the constant c does not enter
-        prp = MOSolvers._PRPRule(T(0.4))
+        # PRP+: β = max((-f(x, v) + f(x_prev, v))/(-f(x_prev, v_prev)), 0); c and its factor do not enter
+        prp = MOSolvers._PRPRule(T(0.4), one(T))
         @test beta(prp, T(-2), T(-0.5), T(-3)) === (T(0.5), true)
         @test beta(prp, T(-2), T(1), T(-4)) === (T(0.75), true)
-        @test beta(MOSolvers._PRPRule(one(T)), T(-2), T(1), T(-4)) === (T(0.75), true)
+        @test beta(MOSolvers._PRPRule(one(T), T(0.99)), T(-2), T(1), T(-4)) === (T(0.75), true)
         @test beta(prp, T(-0.3), T(-0.1), T(-0.7)) == ((T(0.3) + T(-0.1)) / T(0.7), true)
         # Negative quotient: β = 0, and the rule stays valid
         @test beta(prp, T(-1), T(-3), T(-2)) === (zero(T), true)
@@ -164,7 +182,7 @@ end
         @test beta(prp, -floatmax(T), zero(T), -floatmin(T)) === (zero(T), false)
 
         # HS+: β = max((-f(x, v) + f(x_prev, v))/(f(x, d_prev) - f(x_prev, d_prev)), 0)
-        hs = MOSolvers._HSRule(T(0.4))
+        hs = MOSolvers._HSRule(T(0.4), one(T))
         @test beta(hs, T(-2), T(-0.5), T(0.5), T(-2.5)) === (T(0.5), true)
         @test beta(hs, T(-2), T(1), T(-1), T(-2)) === (T(3), true)
         @test beta(hs, T(-0.3), T(-0.1), T(-0.05), T(-0.7)) == ((T(0.3) + T(-0.1)) / (T(-0.05) - T(-0.7)), true)
@@ -198,24 +216,25 @@ end
 
 @testset "ConjugateGradient PRP+ and HS+: sufficient descent test and upper tolerance" begin
     test = MOSolvers._direction_test
-    for T in (Float64, Float32), Rule in (MOSolvers._PRPRule, MOSolvers._HSRule)
-        rule = Rule(T(0.5))
-        threshold = T(0.99) * T(0.5) * T(-1)   # 0.99c·f(x, v)
+    for T in (Float64, Float32), Rule in (MOSolvers._PRPRule, MOSolvers._HSRule), factor in (one(T), T(0.99))
+        rule = Rule(T(0.5), factor)
+        threshold = factor * T(0.5) * T(-1)   # ρc·f(x, v), with the factor ρ of the test
         function tested(slopes; beta=0.75, fdprev=0.5, rule=rule)
             s = state_p3(T; d_prev=[0, 0], fdprev)
             s.work .= [-1, -2]; s.slopes .= slopes; s.beta = beta
             return test(rule, s), s.upper_tol
         end
-        # The test: f(x, d) ≤ 0.99c·f(x, v), with the factor 0.99
+        # The test: f(x, d) ≤ ρc·f(x, v); with ρ = 1 the threshold is c·f(x, v) itself
+        factor == 1 && @test threshold === T(-0.5)
         @test tested([-0.5, -3])[1] === :accept
         @test tested([threshold, -3])[1] === :accept
         @test tested([nextfloat(threshold), -3])[1] === :redo
         @test isnan(tested([-0.5, -3])[2])   # the tolerance is written only for :redo
-        # ε = min(-0.75(1 - c)·f(x, v)/β, f(x, d_prev)/2), with c and not 0.99c
+        # ε = min(-0.75(1 - c)·f(x, v)/β, f(x, d_prev)/2), with c and not ρc
         @test tested([-0.49, -3]) === (:redo, T(0.25))                  # min(0.5, 0.25)
         @test tested([-0.49, -3]; fdprev=2) === (:redo, T(0.5))         # min(0.5, 1)
         @test tested([-0.49, -3]; beta=0.25, fdprev=8) === (:redo, T(1.5))
-        @test tested([-0.2, -3]; rule=Rule(T(0.25)), fdprev=8) === (:redo, T(0.75))   # 0.75·0.75/0.75
+        @test tested([-0.2, -3]; rule=Rule(T(0.25), factor), fdprev=8) === (:redo, T(0.75))   # 0.75·0.75/0.75
         # A direction that is not a descent direction is tested like any other
         @test tested([0.25, -3]) === (:redo, T(0.25))
         @test tested([3, -3]; fdprev=2) === (:redo, T(0.5))
@@ -226,8 +245,9 @@ end
         end
         @test tested([-0.49, -3]; beta=1 / eps(T)^2)[1] === :restart
         # c = 1: the first term of ε is zero
-        @test tested([-0.98, -3]; rule=Rule(one(T)))[1] === :restart
-        @test tested([-0.99, -3]; rule=Rule(one(T)))[1] === :accept
+        @test tested([-0.98, -3]; rule=Rule(one(T), factor))[1] === :restart
+        @test tested([-factor, -3]; rule=Rule(one(T), factor))[1] === :accept
+        @test tested([nextfloat(-factor), -3]; rule=Rule(one(T), factor))[1] === :restart
         # Slopes that are not finite: restart
         for slopes in ([NaN, -3], [-3, Inf], [-Inf, -3])
             @test tested(slopes)[1] === :restart
@@ -237,8 +257,8 @@ end
 
 @testset "ConjugateGradient PRP+ and HS+: the next direction from the buffers" begin
     prepare! = MOSolvers._prepare_direction!
-    for T in (Float64, Float32), Rule in (MOSolvers._PRPRule, MOSolvers._HSRule)
-        rule = Rule(T(0.5))
+    for T in (Float64, Float32), Rule in (MOSolvers._PRPRule, MOSolvers._HSRule), factor in (one(T), T(0.99))
+        rule = Rule(T(0.5), factor)
         # With JF_prev = diag(1/2, 1/4): f(x_prev, v) = -1/2 and f(x_prev, v_prev) = -2, so
         # β^PRP = (1 - 1/2)/2; with f(x, d_prev) = 1 and f(x_prev, d_prev) = -1, β^HS = (1 - 1/2)/2.
         s = state_p3(T; d_prev=[-1, 1], fdprev=1)
@@ -297,7 +317,7 @@ end
                @allocated(MOSolvers._revert_step!(s))
     end
     for T in (Float64, Float32), Rule in (MOSolvers._PRPRule, MOSolvers._HSRule)
-        rule = Rule(T(0.5))
+        rule = Rule(T(0.5), T(0.99))
         s = state_p3(T; d_prev=[4, 0], fdprev=1)
         @test allocations(s, rule) == 0
         @test (@inferred MOSolvers._prepare_direction!(s, rule)) isa Symbol
@@ -343,16 +363,16 @@ end
 # Properties of the events of a run: every accepted direction passes the test, every failed test
 # is followed by a search from the same point with the tolerance of the test, and the counters
 # of the result agree with the events.
-function check_events_p3(r, events, c::T, c_2::T) where {T}
+function check_events_p3(r, events, c::T, c_2::T, factor::T=one(T)) where {T}
     tests = filter(e -> e.kind === :test, events)
     searches = filter(e -> e.kind === :search, events)
     ok = true
     for e in tests
         slack = 16eps(T) * abs(e.fxv)
-        e.verdict === :accept && (ok &= e.prepared && !e.restart && e.fxd <= T(0.99) * c * e.fxv + slack && e.fxd < 0)
+        e.verdict === :accept && (ok &= e.prepared && !e.restart && e.fxd <= factor * c * e.fxv + slack && e.fxd < 0)
         e.verdict === :restart && (ok &= e.restart && !e.prepared)
         if e.verdict === :redo
-            ok &= !e.prepared && !e.restart && e.fxd > T(0.99) * c * e.fxv - slack
+            ok &= !e.prepared && !e.restart && e.fxd > factor * c * e.fxv - slack
             ok &= eps(T) / 2 <= e.upper_tol <= e.fdprev / 2 && e.beta > 0
         end
     end
@@ -394,15 +414,19 @@ end
     restarts = count(e -> e.kind === :test && e.verdict === :restart, events1)
     @test converged(r1) && check_events_p3(r1, events1, 1.0, 0.1)
     @test r1.n_repeated_searches == 0 && restarts > 0 && r1.n_restarts >= restarts - 1
+    # With the factor 0.99 the test is f(x, d) ≤ 0.99c·f(x, v)
+    r99, events99 = spy_run_p3(f, Jf, x0, quiet_p3(; beta, sufficient_descent_factor=0.99))
+    @test converged(r99) && check_events_p3(r99, events99, 0.4, 0.1, 0.99)
 end
 
 @testset "ConjugateGradient $beta: properties of the events ($name)" for beta in tested_p3,
         (name, (f, Jf, x0)) in ("JOS1" => jos1_p3, "three" => three_p3, "Rosenbrock" => rosenbrock_p3,
                                 "pair" => pair_p3)
-    for T in (Float64, Float32), c in (0.4, 0.1, 0.9), inner_upper in (:inner, :outer)
+    for T in (Float64, Float32), c in (0.4, 0.1, 0.9), factor in (1, 0.99), inner_upper in (:inner, :outer)
         linesearch = Wolfe(condition=:tolerance, c_1=1e-4, c_2=0.1, minstep=1e-15, maxstep=1e10, inner_upper=inner_upper)
-        r, events = spy_run_p3(f, Jf, T.(x0), quiet_p3(; beta, sufficient_descent=c, max_iter=500); linesearch)
-        @test check_events_p3(r, events, T(c), T(0.1))
+        r, events = spy_run_p3(f, Jf, T.(x0), quiet_p3(; beta, sufficient_descent=c, sufficient_descent_factor=factor,
+                                                       max_iter=500); linesearch)
+        @test check_events_p3(r, events, T(c), T(0.1), T(factor))
         @test r.status in (:optimality_tolerance, :line_search_failure, :max_iter)
     end
 end
@@ -412,7 +436,7 @@ end
 # `beta(gg, gpg, gpgp, gd, gd_prev)` receives ‖gₖ‖², gₖ₋₁ᵀgₖ, ‖gₖ₋₁‖², gₖᵀdₖ₋₁ and gₖ₋₁ᵀdₖ₋₁.
 # Inner products are a row times a vector, as a 1 × n Jacobian times a vector.
 rowdot_p3(a, b) = only(reshape(a, 1, :) * b)
-function scalar_cg_p3(f, g, x0::AbstractVector{T}, beta; c, max_iter) where {T}
+function scalar_cg_p3(f, g, x0::AbstractVector{T}, beta; c, factor, max_iter) where {T}
     spec = MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
     maxstep, opt_tol = T(spec.maxstep), 5sqrt(eps(T))
     x, F, gx = copy(x0), [f(x0)], g(x0)
@@ -448,7 +472,7 @@ function scalar_cg_p3(f, g, x0::AbstractVector{T}, beta; c, max_iter) where {T}
             d_new = -g_new + β * d
             slope = rowdot_p3(g_new, d_new)
             restart = !isfinite(slope)
-            (restart || slope <= T(0.99) * c * -gg) && break
+            (restart || slope <= factor * c * -gg) && break
             upper_tol = min(T(0.75) * (1 - c) * gg / β, gd_new / 2)
             restart = !(upper_tol >= eps(T) / 2)
             restart && break
@@ -466,17 +490,18 @@ end
 prp_p3(gg, gpg, gpgp, gd, gd_prev) = gpgp > 0 ? (gg - gpg) / gpgp : oftype(gg, NaN)
 hs_p3(gg, gpg, gpgp, gd, gd_prev) = gd - gd_prev > 0 ? (gg - gpg) / (gd - gd_prev) : oftype(gg, NaN)
 
-@testset "ConjugateGradient $beta with m = 1 against the scalar recurrence ($name, c = $c)" for beta in tested_p3,
+@testset "ConjugateGradient $beta with m = 1 against the scalar recurrence ($name, c = $c, factor = $factor)" for beta in tested_p3,
         (name, f, g, x0) in (("Rosenbrock", rosen_p3, grosen_p3, [-1.2, 1.0]),
                              ("quadratic", x -> dot(x, exp10.(range(0, 3; length=8)) .* x) / 2 - sum(x),
                               x -> exp10.(range(0, 3; length=8)) .* x .- 1, fill(1.0, 8))),
-        c in (0.4, 0.9, 1.0)
+        c in (0.4, 0.9, 1.0), factor in (1.0, 0.99)
     for T in (Float64, Float32)
         fT(x) = T(f(x))
         gT(x) = T.(g(x))
-        ref = scalar_cg_p3(fT, gT, T.(x0), beta === :PRPplus ? prp_p3 : hs_p3; c=T(c), max_iter=2000)
+        ref = scalar_cg_p3(fT, gT, T.(x0), beta === :PRPplus ? prp_p3 : hs_p3; c=T(c), factor=T(factor), max_iter=2000)
         r = ConjugateGradient(x -> [fT(x)], x -> reshape(gT(x), 1, :), T.(x0),
-                              quiet_p3(; beta, sufficient_descent=c, store_level=:medium, max_iter=2000))
+                              quiet_p3(; beta, sufficient_descent=c, sufficient_descent_factor=factor,
+                                       store_level=:medium, max_iter=2000))
         @test r.status === ref.status && r.iter == length(ref.xs) - 1
         @test (r.n_restarts, r.n_repeated_searches) == (ref.nres, ref.nrep)
         @test length(r.x_trace) == length(ref.xs)
