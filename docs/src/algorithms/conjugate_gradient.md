@@ -99,6 +99,78 @@ line search requires ``\tau>1``. The value ``\tau=1`` gives the Dai and Yuan
 parameter without the factor. This rule has no factor, and `beta_factor` must
 be `nothing`.
 
+With `beta = :PRPplus` and `beta = :HSplus`, the method uses
+``\beta_k=\max\{\beta_k^{PRP},0\}`` and
+``\beta_k=\max\{\beta_k^{HS},0\}``, where
+
+```math
+\beta_k^{PRP}=\frac{-f(x^k,v(x^k))+f(x^{k-1},v(x^k))}{-f(x^{k-1},v(x^{k-1}))},
+\qquad
+\beta_k^{HS}=\frac{-f(x^k,v(x^k))+f(x^{k-1},v(x^k))}{f(x^k,d^{k-1})-f(x^{k-1},d^{k-1})}
+```
+
+are the vector extensions of the Polak–Ribière–Polyak and Hestenes–Stiefel
+parameters [LucambioPerez2018Nonlinear](@cite). These two rules have neither
+a factor nor the parameter ``\tau``, so `beta_factor` and `tau` must be
+`nothing`. Their directions must pass the test of the next section.
+
+## [Sufficient descent test](@id cg-sufficient-descent)
+
+A direction ``d^k`` satisfies the sufficient descent condition with the
+constant ``c>0`` when
+
+```math
+f(x^k,d^k)\le c\,f(x^k,v(x^k)).
+```
+
+With `beta = :PRPplus` and `beta = :HSplus`, the solver obtains this condition
+by the scheme of Algorithm 1 of [Goncalves2020Extension](@cite), which repeats
+the line search with a smaller tolerance. The point ``x^k`` and the direction
+``d^k`` are computed together, in rounds ``\ell=0,1,\ldots`` from
+``x^{k-1}`` along ``d^{k-1}``.
+
+Round ``\ell`` computes a step ``\alpha_{k-1,\ell}`` that satisfies the
+Wolfe conditions with the upper tolerance ``\varepsilon_\ell`` of the
+section [Wolfe line search](@ref), with ``\varepsilon_0=+\infty``. It then
+computes the point ``x^{k,\ell}=x^{k-1}+\alpha_{k-1,\ell}\,d^{k-1}``, the
+parameter ``\beta_{k,\ell}`` at this point and the direction
+``d^{k,\ell}=v(x^{k,\ell})+\beta_{k,\ell}\,d^{k-1}``. If
+
+```math
+f(x^{k,\ell},d^{k,\ell})\le 0.99\,c\,f(x^{k,\ell},v(x^{k,\ell})),
+```
+
+then ``x^k=x^{k,\ell}`` and ``d^k=d^{k,\ell}``. Otherwise the next round
+uses
+
+```math
+\varepsilon_{\ell+1}=\min\left\{\frac{-0.75\,(1-c)\,f(x^{k,\ell},v(x^{k,\ell}))}{\beta_{k,\ell}},\;
+\frac{f(x^{k,\ell},d^{k-1})}{2}\right\},
+```
+
+and its first trial step is ``\alpha_{k-1,\ell}``. This is the tolerance of
+the experiments of [Goncalves2020Extension](@cite). It is at most half of the
+directional derivative at the rejected step, so the tolerance is at least
+halved at each round.
+
+The constant ``c\in(0,1]`` is the option `sufficient_descent`. Its default,
+``c=0.4``, is the value of the experiments of that article.
+
+The search is not repeated when ``\varepsilon_{\ell+1}<\varepsilon_T/2``,
+where ``\varepsilon_T`` is the machine epsilon of the type of `x0`. In this
+case ``x^k=x^{k,\ell}`` and ``d^k=v(x^k)``. With ``c=1`` the first term of the
+minimum is zero, so a direction that fails the test is always replaced by
+``v(x^k)``.
+
+A point ``x^{k,\ell}`` that satisfies the stopping criterion ends the run
+without the test. A point returned with a warning of the line search is
+accepted, and the next direction is ``v(x^k)``, as with the other rules.
+
+The rounds are not iterations. The iteration counter, the traces and the
+callback see only the accepted point ``x^k``. The field
+`n_repeated_searches` of the result counts the rounds ``\ell\ge 1``, and
+their evaluations are included in `n_f_evals` and `n_Jf_evals`.
+
 ## Wolfe line search
 
 The step ``\alpha_k`` satisfies the strong Wolfe conditions for vector
@@ -117,11 +189,28 @@ which follows the algorithm of [LucambioPerez2019Wolfe](@cite). The default,
 [`MOSolvers.CONJUGATE_GRADIENT_LINESEARCH`](@ref), has ``c_1=10^{-4}``,
 ``c_2=0.1`` and steps in ``[10^{-15},10^{10}]``.
 
-The `linesearch` keyword accepts another `Wolfe` with `condition = :strong`.
-The `minstep` of the line search cannot be larger than `initial_step_min` nor
-than ``1``. `BackTracking` and `Wolfe(condition = :standard)` are rejected
-with an `ArgumentError`. Each trial step evaluates ``F`` and the Jacobian
-together, and the accepted step reuses these evaluations.
+With `beta = :PRPplus` and `beta = :HSplus`, the second condition is replaced
+by the curvature condition with an upper tolerance
+[Goncalves2020Extension, LucambioPerez2026FletcherReeves](@cite),
+
+```math
+c_2\,f(x^k,d^k)\le f(x^k+\alpha d^k,d^k)\le\varepsilon ,
+```
+
+where ``\varepsilon\ge 0`` is given at each line search. With
+``\varepsilon=+\infty`` these are the standard Wolfe conditions. The
+default line search of these two rules,
+[`MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref), is `Wolfe` with
+`condition = :tolerance` and the same constants.
+
+The `linesearch` keyword accepts another `Wolfe`. Its `condition` must be
+`:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with `:PRPplus` and
+`:HSplus`. The default, `nothing`, selects the default line search of the
+rule. The `minstep` of the line search cannot be larger than
+`initial_step_min` nor than ``1``. `BackTracking`,
+`Wolfe(condition = :standard)` and a condition that the rule does not accept
+are rejected with an `ArgumentError`. Each trial step evaluates ``F`` and the
+Jacobian together, and the accepted step reuses these evaluations.
 
 The first trial step of each line search is
 
@@ -149,10 +238,18 @@ The direction returns to ``d^k=v(x^k)`` in the cases below.
   this last case the method stops with `:line_search_failure`.
 - The denominator of ``\beta_k^{DY}`` or of ``\beta_k^{mDY}`` is not
   positive, or ``\beta_k`` is not finite or is negative.
-- The conjugate direction is not a descent direction, that is,
-  ``f(x^k,d^k)\ge 0`` or some directional derivative is not finite.
+- With `:DY`, `:CD` and `:mDY`, the conjugate direction is not a descent
+  direction, that is, ``f(x^k,d^k)\ge 0`` or some directional derivative is
+  not finite.
+- With `:PRPplus` and `:HSplus`, the denominator of ``\beta_k^{PRP}`` or of
+  ``\beta_k^{HS}`` is not positive, ``f(x^k,v(x^k))\ge 0``, the quotient or
+  some directional derivative of the direction is not finite, or the
+  direction fails the [sufficient descent test](@ref cg-sufficient-descent)
+  with a tolerance below ``\varepsilon_T/2``.
 
-The field `n_restarts` of the result counts these iterations.
+The field `n_restarts` of the result counts these iterations. A parameter
+``\beta_k^{PRP}`` or ``\beta_k^{HS}`` truncated at zero also gives
+``d^k=v(x^k)``, and this is not counted as a restart.
 
 ## [Stopping criterion](@id cg-stopping)
 
@@ -181,9 +278,10 @@ by a linear program. The direction is the same in both cases.
 | `opt_tol` | `nothing` | Tolerance of the test `abs_theta < opt_tol`; `nothing` means ``5\sqrt{\varepsilon}`` |
 | `max_time` | `3600.0` | Time limit, in seconds |
 | `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
-| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD` or `:mDY` |
+| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus` or `:HSplus` |
 | `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD` |
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
+| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus` and `:HSplus`; `nothing` means ``0.4`` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert v(x^0)\rVert``) or `:at_least_one` (``\max(1/\lVert v(x^0)\rVert,\,1)``) |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
@@ -212,6 +310,12 @@ julia> dy = ConjugateGradient(f, Jf, [3.0, 1.0],
 
 julia> converged(dy)
 true
+
+julia> prp = ConjugateGradient(f, Jf, [3.0, 1.0],
+           ConjugateGradient_options(verbose=0, beta=:PRPplus));
+
+julia> converged(prp)
+true
 ```
 
 ## [Result](@id cg-result)
@@ -224,6 +328,7 @@ method are the following.
 | `abs_theta` | Stationarity measure at `x`, according to `stationarity_norm` |
 | `n_f_evals`, `n_Jf_evals` | Evaluations of ``F`` and of the Jacobian, one per trial step plus the initial one |
 | `n_restarts` | Iterations after the first in which the direction returned to ``v(x)`` |
+| `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus` and `:HSplus` |
 | `n_scaled_directions` | Iterations that used the direction of the scaled objectives |
 
 Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
@@ -244,6 +349,17 @@ descent direction available). See [Results and stopping](@ref).
     - **Restarts.** The direction returns to ``v(x)`` in the cases of the
       section [Restarts](@ref), among them after a warning of the line
       search. The article analyzes the method without restarts.
+    - **Sufficient descent with `:PRPplus` and `:HSplus`.** The article
+      states these two rules with the strong Wolfe conditions and the
+      constant ``c=0.1`` in its experiments. The solver uses the scheme of
+      [Goncalves2020Extension](@cite) described in the section
+      [Sufficient descent test](@ref cg-sufficient-descent), with the Wolfe
+      conditions with an upper tolerance and ``c=0.4``. That article states
+      the scheme for the Hager–Zhang parameter and also uses it with the
+      Hestenes–Stiefel parameter. Two points of the solver are not in its
+      statement. The test uses ``0.99\,c`` in place of ``c``, while the
+      tolerance ``\varepsilon`` uses ``c``. The line search is not repeated
+      when the tolerance is below ``\varepsilon_T/2``.
     - **Descent safeguard.** In exact arithmetic, ``v(x)`` is a descent
       direction for every objective. In floating point, the test
       ``f(x,v(x))<0`` can fail when some gradient is many orders of
