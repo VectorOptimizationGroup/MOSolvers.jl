@@ -21,7 +21,7 @@ quiet_p2(; kw...) = ConjugateGradient_options(; verbose=0, kw...)
                (; beta=:CD, tau=1.02), (; beta=:DY, tau=1.02), (; tau=2),
                (; beta=:mDY, beta_factor=0.5), (; beta=:mDY, beta_factor=1, tau=1.02),
                (; beta=:mDY, tau=0.99), (; beta=:mDY, tau=0), (; beta=:mDY, tau=-2.0),
-               (; beta=:mDY, tau=NaN), (; beta=:mDY, tau=Inf), (; beta=:cd), (; beta=:MDY), (; beta=:FR))
+               (; beta=:mDY, tau=NaN), (; beta=:mDY, tau=Inf), (; beta=:cd), (; beta=:MDY), (; beta=:fr))
         @test_throws ArgumentError ConjugateGradient_options(; kw...)
     end
     for kw in ((; beta=:CD), (; beta=:CD, beta_factor=0), (; beta=:CD, beta_factor=1), (; beta=:mDY),

@@ -28,7 +28,7 @@ function first_search(f, Jf, x0::AbstractVector{T}, spec) where {T}
 end
 
 @testset "ConjugateGradient: options and line search are validated before any evaluation" begin
-    for kw in ((; beta=:FR), (; beta_factor=1.5), (; beta_factor=-0.1), (; beta_factor=NaN), (; max_iter=-1),
+    for kw in ((; beta=:fr), (; beta_factor=1.5), (; beta_factor=-0.1), (; beta_factor=NaN), (; max_iter=-1),
                (; opt_tol=-1.0), (; opt_tol=Inf), (; stationarity_norm=:l1), (; store_level=:all),
                (; print_interval=0), (; max_time=-1.0), (; initial_step_min=0.0), (; initial_step_min=1e2),
                (; initial_step_max=Inf), (; first_step=:one))
