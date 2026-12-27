@@ -88,7 +88,13 @@
   default of the keyword
   `linesearch` of `ConjugateGradient` is now `nothing`, the default line search of the rule.
   Runs with `beta = :DY`, `:CD` and `:mDY` are unchanged.
-- Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus` or `:HSplus`): line
+- `ConjugateGradient_options(beta=:FR)`: the Fletcher–Reeves parameter of Lucambio Pérez and
+  Prudente (2018), `β = δ·f(xₖ, v(xₖ))/f(xₖ₋₁, v(xₖ₋₁))`, with `δ = beta_factor` in `(0, 1]`
+  (default `0.98`; `δ = 1` is the parameter without the factor). This rule uses the line search,
+  the sufficient descent test (`sufficient_descent`, `sufficient_descent_factor`) and the repeated
+  line search of `:PRPplus` and `:HSplus`; `tau` must be `nothing`. Runs with the other rules are
+  unchanged.
+- Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus`, `:HSplus` or `:FR`): line
   searches repeated after a failed sufficient descent test; 0 otherwise.
 - Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
   direction was that of the scaled objectives (see Changed); 0 for the other solvers.

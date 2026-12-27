@@ -114,6 +114,23 @@ parameters [LucambioPerez2018Nonlinear](@cite). These two rules have neither
 a factor nor the parameter ``\tau``, so `beta_factor` and `tau` must be
 `nothing`. Their directions must pass the test of the next section.
 
+With `beta = :FR`, the method uses ``\beta_k=\delta\,\beta_k^{FR}``, where
+
+```math
+\beta_k^{FR}=\frac{f(x^k,v(x^k))}{f(x^{k-1},v(x^{k-1}))}
+```
+
+is the vector extension of the Fletcher–Reeves parameter
+[LucambioPerez2018Nonlinear](@cite). The factor ``\delta\in(0,1]`` is the
+option `beta_factor`. Its default, ``\delta=0.98``, is the value used in the
+experiments of that article, whose convergence results for this parameter
+require ``\delta<1``. The value ``\delta=1`` gives the Fletcher–Reeves
+parameter without the factor, whose convergence with the Wolfe conditions
+with an upper tolerance is treated in
+[LucambioPerez2026FletcherReeves](@cite). This rule has no parameter
+``\tau``, so `tau` must be `nothing`. Its directions must also pass the test
+of the next section.
+
 ## [Sufficient descent test](@id cg-sufficient-descent)
 
 A direction ``d^k`` satisfies the sufficient descent condition with the
@@ -123,8 +140,8 @@ constant ``c>0`` when
 f(x^k,d^k)\le c\,f(x^k,v(x^k)).
 ```
 
-With `beta = :PRPplus` and `beta = :HSplus`, the solver obtains this condition
-by the scheme of Algorithm 1 of [Goncalves2020Extension](@cite), which repeats
+With `beta = :PRPplus`, `beta = :HSplus` and `beta = :FR`, the solver obtains
+this condition by the scheme of Algorithm 1 of [Goncalves2020Extension](@cite), which repeats
 the line search with a smaller tolerance. The point ``x^k`` and the direction
 ``d^k`` are computed together, in rounds ``\ell=0,1,\ldots`` from
 ``x^{k-1}`` along ``d^{k-1}``.
@@ -199,8 +216,8 @@ which follows the algorithm of [LucambioPerez2019Wolfe](@cite). The default,
 [`MOSolvers.CONJUGATE_GRADIENT_LINESEARCH`](@ref), has ``c_1=10^{-4}``,
 ``c_2=0.1`` and steps in ``[10^{-15},10^{10}]``.
 
-With `beta = :PRPplus` and `beta = :HSplus`, the second condition is replaced
-by the curvature condition with an upper tolerance
+With `beta = :PRPplus`, `beta = :HSplus` and `beta = :FR`, the second condition
+is replaced by the curvature condition with an upper tolerance
 [Goncalves2020Extension, LucambioPerez2026FletcherReeves](@cite),
 
 ```math
@@ -209,13 +226,13 @@ c_2\,f(x^k,d^k)\le f(x^k+\alpha d^k,d^k)\le\varepsilon ,
 
 where ``\varepsilon\ge 0`` is given at each line search. With
 ``\varepsilon=+\infty`` these are the standard Wolfe conditions. The
-default line search of these two rules,
+default line search of these three rules,
 [`MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref), is `Wolfe` with
 `condition = :tolerance` and the same constants.
 
 The `linesearch` keyword accepts another `Wolfe`. Its `condition` must be
-`:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with `:PRPplus` and
-`:HSplus`. The default, `nothing`, selects the default line search of the
+`:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with `:PRPplus`,
+`:HSplus` and `:FR`. The default, `nothing`, selects the default line search of the
 rule. The `minstep` of the line search cannot be larger than
 `initial_step_min` nor than ``1``. `BackTracking`,
 `Wolfe(condition = :standard)` and a condition that the rule does not accept
@@ -256,6 +273,10 @@ The direction returns to ``d^k=v(x^k)`` in the cases below.
   some directional derivative of the direction is not finite, or the
   direction fails the [sufficient descent test](@ref cg-sufficient-descent)
   with a tolerance below ``\varepsilon_T/2``.
+- With `:FR`, ``f(x^k,v(x^k))\ge 0`` or ``f(x^{k-1},v(x^{k-1}))\ge 0``, the
+  quotient or some directional derivative of the direction is not finite, or
+  the direction fails the sufficient descent test with a tolerance below
+  ``\varepsilon_T/2``.
 
 The field `n_restarts` of the result counts these iterations. A parameter
 ``\beta_k^{PRP}`` or ``\beta_k^{HS}`` truncated at zero also gives
@@ -288,11 +309,11 @@ by a linear program. The direction is the same in both cases.
 | `opt_tol` | `nothing` | Tolerance of the test `abs_theta < opt_tol`; `nothing` means ``5\sqrt{\varepsilon}`` |
 | `max_time` | `3600.0` | Time limit, in seconds |
 | `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
-| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus` or `:HSplus` |
-| `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD` |
+| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus`, `:HSplus` or `:FR` |
+| `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD`. Factor ``\delta\in(0,1]`` of `:FR`; `nothing` means ``0.98`` |
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
-| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus` and `:HSplus`; `nothing` means ``0.4`` |
-| `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of `:PRPplus` and `:HSplus` to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
+| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR`; `nothing` means ``0.4`` |
+| `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR` to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert d^0\rVert``) or `:at_least_one` (``\max(1/\lVert d^0\rVert,\,1)``), where ``d^0`` is the first direction |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
@@ -327,6 +348,12 @@ julia> prp = ConjugateGradient(f, Jf, [3.0, 1.0],
 
 julia> converged(prp)
 true
+
+julia> fr = ConjugateGradient(f, Jf, [3.0, 1.0],
+           ConjugateGradient_options(verbose=0, beta=:FR));
+
+julia> converged(fr)
+true
 ```
 
 ## [Result](@id cg-result)
@@ -339,7 +366,7 @@ method are the following.
 | `abs_theta` | Stationarity measure at `x`, according to `stationarity_norm` |
 | `n_f_evals`, `n_Jf_evals` | Evaluations of ``F`` and of the Jacobian, one per trial step plus the initial one |
 | `n_restarts` | Iterations after the first in which the direction returned to ``v(x)`` |
-| `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus` and `:HSplus` |
+| `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR` |
 | `n_scaled_directions` | Iterations in which the direction of the scaled objectives was formed |
 
 Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
@@ -360,8 +387,8 @@ descent direction available). See [Results and stopping](@ref).
     - **Restarts.** The direction returns to ``v(x)`` in the cases of the
       section [Restarts](@ref), among them after a warning of the line
       search. The article analyzes the method without restarts.
-    - **Sufficient descent with `:PRPplus` and `:HSplus`.** The article
-      states these two rules with the strong Wolfe conditions and the
+    - **Sufficient descent with `:PRPplus`, `:HSplus` and `:FR`.** The
+      article uses these three rules with the strong Wolfe conditions and the
       constant ``c=0.1`` in its experiments. The solver uses the scheme of
       [Goncalves2020Extension](@cite) described in the section
       [Sufficient descent test](@ref cg-sufficient-descent), with the Wolfe
