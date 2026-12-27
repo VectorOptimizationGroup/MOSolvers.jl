@@ -63,10 +63,10 @@ struct ConjugateGradientParams{T<:AbstractFloat}
 end
 
 # β rules of the conjugate gradient solver: Dai–Yuan, conjugate descent, modified Dai–Yuan,
-# Polak–Ribière–Polyak and Hestenes–Stiefel, the last two truncated at zero.
-const CONJUGATE_GRADIENT_BETAS = (:DY, :CD, :mDY, :PRPplus, :HSplus)
+# Polak–Ribière–Polyak and Hestenes–Stiefel, the last two truncated at zero, and Fletcher–Reeves.
+const CONJUGATE_GRADIENT_BETAS = (:DY, :CD, :mDY, :PRPplus, :HSplus, :FR)
 # Rules with the sufficient descent test, which take the Wolfe search with an upper tolerance.
-const CONJUGATE_GRADIENT_TESTED_BETAS = (:PRPplus, :HSplus)
+const CONJUGATE_GRADIENT_TESTED_BETAS = (:PRPplus, :HSplus, :FR)
 const CONJUGATE_GRADIENT_FIRST_STEPS = (:at_least_one, :inverse_norm)
 
 """
@@ -87,23 +87,25 @@ Create a public `ConjugateGradientOptions` configuration object.
   used by the stopping test, as in [`SteepestDescent_options`](@ref): `:euclidean` gives
   `½‖v(x)‖²`, `:max` the measure computed by a linear program.
 - `beta::Symbol = :DY`: Rule of the conjugate parameter β: `:DY` (Dai–Yuan), `:CD` (conjugate
-  descent), `:mDY` (modified Dai–Yuan), `:PRPplus` (Polak–Ribière–Polyak, truncated at zero) or
-  `:HSplus` (Hestenes–Stiefel, truncated at zero).
+  descent), `:mDY` (modified Dai–Yuan), `:PRPplus` (Polak–Ribière–Polyak, truncated at zero),
+  `:HSplus` (Hestenes–Stiefel, truncated at zero) or `:FR` (Fletcher–Reeves).
 - `beta_factor::Union{Nothing,Real} = nothing`: Factor `η ∈ [0, 1]` of `β = η·β^DY` and of
   `β = η·β^CD`. `nothing` means `η = 0.99(1 - σ)/(1 + σ)` with `:DY` and `η = 0.99(1 - σ)` with
   `:CD`, where `σ` is the `c_2` of the line search (`0.81` and `0.891` with `c_2 = 0.1`).
   `η = 1` is the parameter without the factor; `η = 0` gives the steepest descent method with the
-  Wolfe line search. It must be `nothing` with the other rules.
+  Wolfe line search. With `:FR` it is the factor `δ ∈ (0, 1]` of `β = δ·β^FR`; `nothing` means
+  `δ = 0.98`, and `δ = 1` is the parameter without the factor. It must be `nothing` with the
+  other rules.
 - `tau::Union{Nothing,Real} = nothing`: Parameter `τ ≥ 1` of `β^mDY`, accepted only with
   `beta = :mDY`; `nothing` means `τ = 1.02`. `τ = 1` gives the Dai–Yuan parameter without the factor.
 - `sufficient_descent::Union{Nothing,Real} = nothing`: Constant `c ∈ (0, 1]` of the sufficient
-  descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus` and
-  `beta = :HSplus`; `nothing` means `c = 0.4`. With `c = 1`, a direction that fails the test is
-  replaced by `v(xₖ)` without repeating the line search.
+  descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`,
+  `beta = :HSplus` and `beta = :FR`; `nothing` means `c = 0.4`. With `c = 1`, a direction that
+  fails the test is replaced by `v(xₖ)` without repeating the line search.
 - `sufficient_descent_factor::Union{Nothing,Real} = nothing`: Factor `ρ ∈ (0, 1]` that relaxes the
-  sufficient descent test to `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`
-  and `beta = :HSplus`; `nothing` means `ρ = 1`, the test as stated above. The upper tolerance of a
-  repeated line search uses `c` without the factor.
+  sufficient descent test to `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`,
+  `beta = :HSplus` and `beta = :FR`; `nothing` means `ρ = 1`, the test as stated above. The upper
+  tolerance of a repeated line search uses `c` without the factor.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
@@ -138,13 +140,15 @@ function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
     _check_tau(options.tau)
     _check_sufficient_descent(options.sufficient_descent)
     _check_sufficient_descent_factor(options.sufficient_descent_factor)
+    options.beta === :FR && _check_fr_factor(options.beta_factor)
     tested = options.beta in CONJUGATE_GRADIENT_TESTED_BETAS
-    (options.beta === :mDY || tested ? options.beta_factor === nothing : true) &&
+    (options.beta in (:DY, :CD, :FR) || options.beta_factor === nothing) &&
         (options.beta === :mDY || options.tau === nothing) &&
         (tested || options.sufficient_descent === nothing && options.sufficient_descent_factor === nothing) ||
         throw(ArgumentError("`beta = :DY` and `beta = :CD` take only `beta_factor`, `beta = :mDY` takes " *
-                            "only `tau`, and `beta = :PRPplus` and `beta = :HSplus` take only " *
-                            "`sufficient_descent` and `sufficient_descent_factor`."))
+                            "only `tau`, `beta = :PRPplus` and `beta = :HSplus` take only " *
+                            "`sufficient_descent` and `sufficient_descent_factor`, and `beta = :FR` " *
+                            "takes only `beta_factor`, `sufficient_descent` and `sufficient_descent_factor`."))
     _check_cg_opt_tol(options.opt_tol)
     _check_initial_step_bounds(options.initial_step_min, options.initial_step_max)
     options.first_step in CONJUGATE_GRADIENT_FIRST_STEPS ||
@@ -155,6 +159,11 @@ end
 _check_beta_factor(::Nothing) = nothing
 _check_beta_factor(eta) = zero(eta) <= eta <= one(eta) ? nothing :
     throw(ArgumentError("`beta_factor` must be `nothing` or a real number in [0, 1]."))
+
+# The factor δ of the Fletcher–Reeves rule, which does not take zero.
+_check_fr_factor(::Nothing) = nothing
+_check_fr_factor(delta) = zero(delta) < delta <= one(delta) ? nothing :
+    throw(ArgumentError("`beta_factor` must be `nothing` or a real number in (0, 1] with `beta = :FR`."))
 
 _check_tau(::Nothing) = nothing
 _check_tau(tau) = isfinite(tau) && tau >= one(tau) ? nothing :
@@ -184,6 +193,7 @@ function _convert_conjugate_gradient_options(::Type{T}, options::ConjugateGradie
     _check_cg_opt_tol(opt_tol)
     beta_factor = options.beta_factor === nothing ? nothing : T(options.beta_factor)
     _check_beta_factor(beta_factor)
+    options.beta === :FR && _check_fr_factor(beta_factor)
     tau = options.tau === nothing ? nothing : T(options.tau)
     _check_tau(tau)
     sufficient_descent = options.sufficient_descent === nothing ? nothing : T(options.sufficient_descent)
@@ -210,8 +220,8 @@ const CONJUGATE_GRADIENT_LINESEARCH = Wolfe(condition=:strong, c_1=1e-4, c_2=0.1
 """
     CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
 
-Default line search of [`ConjugateGradient`](@ref) with `beta = :PRPplus` and `beta = :HSplus`:
-Wolfe conditions with an upper tolerance on the curvature (`condition = :tolerance`), with the
+Default line search of [`ConjugateGradient`](@ref) with `beta = :PRPplus`, `beta = :HSplus` and
+`beta = :FR`: Wolfe conditions with an upper tolerance on the curvature (`condition = :tolerance`), with the
 other options of [`CONJUGATE_GRADIENT_LINESEARCH`](@ref).
 """
 const CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH = Wolfe(condition=:tolerance, c_1=1e-4, c_2=0.1, minstep=1e-15,
@@ -253,21 +263,32 @@ struct _HSRule{T<:AbstractFloat}
     factor::T
 end
 
+# β of Fletcher–Reeves scaled by δ, with the constant c of the sufficient descent test and the
+# factor of c in that test.
+struct _FRRule{T<:AbstractFloat}
+    delta::T
+    c::T
+    factor::T
+end
+
 # Rules whose direction must pass the sufficient descent test.
-const _TestedRule = Union{_PRPRule,_HSRule}
+const _TestedRule = Union{_PRPRule,_HSRule,_FRRule}
 
 """
     _conjugate_gradient_rule(params, linesearch) -> rule
 
 β rule of the run, by `params.beta`. `:DY`: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with
 `σ = T(linesearch.c_2)` when `beta_factor` is `nothing`. `:CD`: `η = beta_factor`, or
-`0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. `:PRPplus` and `:HSplus`: `c = sufficient_descent`,
-or `0.4`, and `factor = sufficient_descent_factor`, or `1`.
+`0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. `:PRPplus`, `:HSplus` and `:FR`:
+`c = sufficient_descent`, or `0.4`, and `factor = sufficient_descent_factor`, or `1`; `:FR` also
+has `δ = beta_factor`, or `0.98`.
 """
 function _conjugate_gradient_rule(params::ConjugateGradientParams{T}, linesearch) where {T}
     if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
         c = params.sufficient_descent === nothing ? T(0.4) : params.sufficient_descent
         factor = params.sufficient_descent_factor === nothing ? one(T) : params.sufficient_descent_factor
+        params.beta === :FR &&
+            return _FRRule{T}(params.beta_factor === nothing ? T(0.98) : params.beta_factor, c, factor)
         return params.beta === :PRPplus ? _PRPRule{T}(c, factor) : _HSRule{T}(c, factor)
     end
     params.beta === :mDY && return _mDYRule{T}(params.tau === nothing ? T(1.02) : params.tau)
@@ -359,6 +380,20 @@ function _conjugate_beta(::_HSRule{T}, fxv::T, fxprevv::T, fxdprev::T, theta_pre
     return max(beta, zero(T)), true
 end
 
+"""
+    _conjugate_beta(rule::_FRRule, fxv, fxprevvprev) -> (beta, valid)
+
+β of Fletcher–Reeves, `β = δ·f(xₖ, vₖ)/f(xₖ₋₁, vₖ₋₁)`, from `fxv = f(xₖ, vₖ)` and
+`fxprevvprev = f(xₖ₋₁, vₖ₋₁)`. An `fxv` or an `fxprevvprev` that is not negative, or a quotient
+that is not finite, gives `(0, false)`: the direction restarts.
+"""
+function _conjugate_beta(rule::_FRRule{T}, fxv::T, fxprevvprev::T) where {T}
+    fxv < zero(T) && fxprevvprev < zero(T) || return zero(T), false
+    beta = rule.delta * fxv / fxprevvprev
+    isfinite(beta) || return zero(T), false
+    return beta, true
+end
+
 # β from the buffers of the run, with `state.work = JF(xₖ)·v(xₖ)`; each rule reads what it needs.
 _conjugate_beta(rule::Union{_DYRule,_mDYRule}, state) =
     _conjugate_beta(rule, maximum(state.work), state.fdprev, state.theta_dir_prev)
@@ -378,6 +413,11 @@ function _conjugate_beta(rule::_HSRule, state)
                            state.theta_dir_prev)
 end
 
+function _conjugate_beta(rule::_FRRule, state)
+    mul!(state.work_prev, state.JF_prev, state.v_prev)
+    return _conjugate_beta(rule, maximum(state.work), maximum(state.work_prev))
+end
+
 """
     _direction_test(rule, state) -> Symbol
 
@@ -394,7 +434,7 @@ the result is `:restart`, as it is with slopes that are not finite.
 """
 _direction_test(::Union{_DYRule,_CDRule,_mDYRule}, state) = :accept
 
-function _direction_test(rule::Union{_PRPRule{T},_HSRule{T}}, state) where {T}
+function _direction_test(rule::Union{_PRPRule{T},_HSRule{T},_FRRule{T}}, state) where {T}
     all(isfinite, state.slopes) || return :restart
     fxv = maximum(state.work)
     maximum(state.slopes) <= rule.factor * rule.c * fxv && return :accept
@@ -569,7 +609,10 @@ parameter is `βₖ = max(βₖ^PRP, 0)` and `βₖ = max(βₖ^HS, 0)`, also fr
     βₖ^PRP = (-f(xₖ, v(xₖ)) + f(xₖ₋₁, v(xₖ))) / (-f(xₖ₋₁, v(xₖ₋₁))),
     βₖ^HS  = (-f(xₖ, v(xₖ)) + f(xₖ₋₁, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)).
 
-These two rules use the Wolfe conditions with an upper tolerance and the scheme of Algorithm 1
+With `beta = :FR` (Fletcher–Reeves) the parameter is `βₖ = δ·f(xₖ, v(xₖ))/f(xₖ₋₁, v(xₖ₋₁))`, also
+from that article, with `δ = beta_factor`.
+
+These three rules use the Wolfe conditions with an upper tolerance and the scheme of Algorithm 1
 of Gonçalves and Prudente (Comput. Optim. Appl., 2020). The step to `xₖ` first satisfies the
 standard Wolfe conditions. The direction `dₖ` is accepted when it passes the sufficient descent
 test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with `c = sufficient_descent` (`sufficient_descent_factor`
@@ -587,8 +630,9 @@ which do not count as iterations.
 The direction restarts (`dₖ = v(xₖ)`) after a line-search warning and when β is not finite or
 has a denominator that is not positive. With `:DY`, `:CD` and `:mDY` it also restarts when β is
 negative or the conjugate direction is not a descent direction (`f(xₖ, dₖ) ≥ 0` or nonfinite
-slopes). With `:PRPplus` and `:HSplus` it also restarts when `f(xₖ, v(xₖ)) ≥ 0`, when the slopes
-of the conjugate direction are not finite, and when `ε` is below the threshold above.
+slopes). With `:PRPplus`, `:HSplus` and `:FR` it also restarts when `f(xₖ, v(xₖ)) ≥ 0` (with
+`:FR`, also when `f(xₖ₋₁, v(xₖ₋₁)) ≥ 0`), when the slopes of the conjugate direction are not
+finite, and when `ε` is below the threshold above.
 `result.n_restarts` counts these iterations.
 
 When `v(xₖ)` itself is not a descent direction in this sense, which happens in floating point when some gradient is
@@ -610,8 +654,8 @@ if that direction is not a descent direction either. `abs_theta` and the stoppin
   `callback(iter, result)`. Return exactly `true` to stop.
 - `linesearch = nothing`: `Wolfe` line search of MultiObjectiveLineSearches, configured once in
   the element type of `x0`; `nothing` means [`CONJUGATE_GRADIENT_LINESEARCH`](@ref) with `:DY`,
-  `:CD` and `:mDY`, and [`CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref) with `:PRPplus` and
-  `:HSplus`. The first three rules require `condition = :strong` and the last two
+  `:CD` and `:mDY`, and [`CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref) with `:PRPplus`,
+  `:HSplus` and `:FR`. The first three rules require `condition = :strong` and the last three
   `condition = :tolerance`. Its `minstep` must not exceed `initial_step_min`. Its `c_2` sets the default
   `beta_factor` of `:DY` and `:CD`. Each trial evaluates `F` and `JF` together, and the accepted step reuses the
   values and the Jacobian of its last trial. A warning (`status === :warning`) accepts the

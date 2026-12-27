@@ -223,6 +223,9 @@ function _solver_header_pairs(options::ConjugateGradientParams)
         parameter,
         "Initial Step" => @sprintf("[%.0e, %.0e]", options.initial_step_min, options.initial_step_max),
     ]
+    options.beta === :FR &&
+        push!(pairs, "Beta Factor (δ)" => (options.beta_factor === nothing ? "0.98" :
+                                           @sprintf("%.2e", options.beta_factor)))
     options.sufficient_descent_factor === nothing ||
         push!(pairs, "Descent Factor" => @sprintf("%.2e", options.sufficient_descent_factor))
     return pairs
