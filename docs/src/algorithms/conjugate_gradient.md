@@ -293,7 +293,7 @@ by a linear program. The direction is the same in both cases.
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
 | `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus` and `:HSplus`; `nothing` means ``0.4`` |
 | `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of `:PRPplus` and `:HSplus` to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
-| `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert v(x^0)\rVert``) or `:at_least_one` (``\max(1/\lVert v(x^0)\rVert,\,1)``) |
+| `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert d^0\rVert``) or `:at_least_one` (``\max(1/\lVert d^0\rVert,\,1)``), where ``d^0`` is the first direction |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
 | `print_interval` | `1` | Iterations between two lines of the output |
@@ -340,7 +340,7 @@ method are the following.
 | `n_f_evals`, `n_Jf_evals` | Evaluations of ``F`` and of the Jacobian, one per trial step plus the initial one |
 | `n_restarts` | Iterations after the first in which the direction returned to ``v(x)`` |
 | `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus` and `:HSplus` |
-| `n_scaled_directions` | Iterations that used the direction of the scaled objectives |
+| `n_scaled_directions` | Iterations in which the direction of the scaled objectives was formed |
 
 Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
 `:max_time`, `:callback`, `:evaluation_failure` (an evaluation failed during
@@ -381,7 +381,8 @@ descent direction available). See [Results and stopping](@ref).
       direction for every objective. This replacement is not part of the
       convergence theory of the cited articles. It counts as a restart after
       the first iteration, and the field `n_scaled_directions` counts all the
-      iterations in which it occurs. The measure `abs_theta` and the stopping
+      iterations in which the scaled direction is formed, including the one
+      whose line search fails. The measure `abs_theta` and the stopping
       test still use ``v(x)``. The method stops with `:numerical_failure`
       only if this direction also fails the test.
     - **Subproblem.** The direction ``v(x)`` is obtained from the dual over

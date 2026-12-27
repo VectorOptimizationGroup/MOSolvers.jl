@@ -108,8 +108,9 @@ Create a public `ConjugateGradientOptions` configuration object.
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
 - `first_step::Symbol = :inverse_norm`: First trial step of the first iteration, before the bound
-  `maxstep` of the line search: `:inverse_norm` gives `1/‖v(x₀)‖`, the rule stated by Lucambio
-  Pérez and Prudente (2018); `:at_least_one` gives `max(1/‖v(x₀)‖, 1)`.
+  `maxstep` of the line search: `:inverse_norm` gives `1/‖d₀‖`, the rule stated by Lucambio
+  Pérez and Prudente (2018); `:at_least_one` gives `max(1/‖d₀‖, 1)`, where `d₀` is the first
+  direction.
 
 # Returns
 - `ConjugateGradientOptions`: A public configuration object for the conjugate gradient solver.
@@ -594,7 +595,7 @@ When `v(xₖ)` itself is not a descent direction in this sense, which happens in
 many orders of magnitude larger than `‖v(xₖ)‖`, the direction is the steepest descent direction
 of the objectives scaled by `1/max(1, ‖∇fᵢ(xₖ)‖∞)`, a descent direction for every objective;
 it counts as a restart after the first iteration, and `result.n_scaled_directions` counts every
-iteration that uses it. The run stops with `:numerical_failure` only
+iteration in which it is formed, including the one whose line search fails. The run stops with `:numerical_failure` only
 if that direction is not a descent direction either. `abs_theta` and the stopping test always use `v(x)`.
 
 # Arguments
