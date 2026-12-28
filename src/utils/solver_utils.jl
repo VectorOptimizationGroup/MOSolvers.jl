@@ -38,7 +38,7 @@ Container structure holding the results produced by an optimization solver.
   reset to the steepest descent direction `v(x)` (restarts); 0 for the other solvers.
 - `n_scaled_directions::Int`: SteepestDescent and ConjugateGradient only: iterations whose direction
   was that of the scaled objectives, used when `v(x)` fails the descent test; 0 for the other solvers.
-- `n_repeated_searches::Int`: ConjugateGradient with `beta = :PRPplus`, `:HSplus` or `:FR` only: line
+- `n_repeated_searches::Int`: ConjugateGradient with `beta = :PRPplus`, `:HSplus`, `:FR`, `:HZ` or `:HZplus` only: line
   searches repeated with an upper tolerance after a failed sufficient descent test; 0 otherwise.
 - `status::Symbol`: Termination cause; see [`converged`](@ref).
 - `message::String`: Human-readable termination or error message.

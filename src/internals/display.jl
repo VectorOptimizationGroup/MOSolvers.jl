@@ -226,6 +226,10 @@ function _solver_header_pairs(options::ConjugateGradientParams)
     options.beta === :FR &&
         push!(pairs, "Beta Factor (δ)" => (options.beta_factor === nothing ? "0.98" :
                                            @sprintf("%.2e", options.beta_factor)))
+    options.beta in (:HZ, :HZplus) &&
+        push!(pairs, "Beta Parameter (μ)" => (options.hz_mu === nothing ? "1" : @sprintf("%.2e", options.hz_mu)))
+    options.beta === :HZ &&
+        push!(pairs, "Truncation (η)" => (options.hz_eta === nothing ? "0.01" : @sprintf("%.2e", options.hz_eta)))
     options.sufficient_descent_factor === nothing ||
         push!(pairs, "Descent Factor" => @sprintf("%.2e", options.sufficient_descent_factor))
     return pairs
