@@ -252,7 +252,8 @@ with ``\alpha^0_k`` truncated to ``[`` `initial_step_min`,
 [LucambioPerez2018Nonlinear](@cite). It is the default of the option
 `first_step`, `:inverse_norm`. With `first_step = :at_least_one`, the first
 trial step of the first iteration is ``\max(1/\lVert d^0\rVert,\,1)``. No
-trial step exceeds the `maxstep` of the line search. The rule for ``k\ge 1``
+trial step exceeds the `maxstep` of the line search, and the first trial
+step of the first iteration is not below its `minstep`. The rule for ``k\ge 1``
 is the one of Shanno and Phua [Shanno1980Remark](@cite), used in
 [LucambioPerez2018Nonlinear](@cite).
 

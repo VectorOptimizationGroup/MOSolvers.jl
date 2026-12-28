@@ -137,3 +137,7 @@
   the bound `ε/(σ√n)` of Step 1. The central difference costs `2n` evaluations of `f` (it no
   longer evaluates `f(x)`), and a perturbation that rounds to `x` stops the method with
   `:numerical_failure` instead of producing a zero derivative.
+- `ConjugateGradient`: the first trial step of the first iteration is limited to the interval
+  `[minstep, maxstep]` of the line search. With `first_step = :inverse_norm`, a first direction
+  with `1/‖d₀‖ < minstep` (`‖d₀‖ > 1e15` with the default line searches) formerly raised an
+  `ArgumentError`.
