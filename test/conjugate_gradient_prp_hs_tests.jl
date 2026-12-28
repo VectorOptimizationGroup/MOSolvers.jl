@@ -85,7 +85,7 @@ end
                (; beta=:PRPplus, sufficient_descent_factor=Inf), (; sufficient_descent_factor=0.99),
                (; beta=:DY, sufficient_descent_factor=0.99), (; beta=:CD, sufficient_descent_factor=1),
                (; beta=:mDY, sufficient_descent_factor=0.99),
-               (; beta=:PRP), (; beta=:HS), (; beta=:prpplus), (; beta=Symbol("PRP+")), (; beta=:HZ))
+               (; beta=:PRP), (; beta=:HS), (; beta=:prpplus), (; beta=Symbol("PRP+")), (; beta=:hz))
         @test_throws ArgumentError ConjugateGradient_options(; kw...)
     end
     for kw in ((; beta=:PRPplus), (; beta=:HSplus), (; beta=:PRPplus, sufficient_descent=1),
