@@ -131,6 +131,42 @@ with an upper tolerance is treated in
 ``\tau``, so `tau` must be `nothing`. Its directions must also pass the test
 of the next section.
 
+With `beta = :HZ` and `beta = :HZplus`, the method uses the vector extension
+of the Hager–Zhang parameter [Goncalves2020Extension](@cite),
+
+```math
+\beta_k^{HZ}=\frac{1}{\Delta_k}\left(\tau_{1,k}
+-\mu\,\frac{f(x^k,d^{k-1})\,(\tau_{1,k}+\tau_{3,k})}{\Delta_k}\right),
+```
+
+where
+
+```math
+\begin{aligned}
+\Delta_k&=f(x^k,d^{k-1})-f(x^{k-1},d^{k-1}),\\
+\tau_{1,k}&=-f(x^k,v(x^k))+f(x^{k-1},v(x^k)),\\
+\tau_{3,k}&=f(x^k,v(x^{k-1}))-f(x^{k-1},v(x^{k-1})).
+\end{aligned}
+```
+
+The parameter ``\mu>1/4`` is the option `hz_mu`. Its default, ``\mu=1``, is
+the value used in the experiments of that article.
+
+The value ``\beta_k^{HZ}`` can be negative. With `beta = :HZ`, the method
+uses
+
+```math
+\beta_k=\max\left\{\beta_k^{HZ},\;
+\frac{-1}{\lVert d^{k-1}\rVert\,\min\{\bar\eta,\lVert v(x^{k-1})\rVert\}}\right\},
+```
+
+and ``\beta_k`` can still be negative. The constant ``\bar\eta>0`` is the
+option `hz_eta`, and its default, ``\bar\eta=0.01``, is the value of the
+experiments of the same article. With `beta = :HZplus`, the method uses
+``\beta_k=\max\{\beta_k^{HZ},0\}``, and `hz_eta` must be `nothing`. With both
+rules, `beta_factor` and `tau` must be `nothing`, and the directions must
+pass the test of the next section.
+
 ## [Sufficient descent test](@id cg-sufficient-descent)
 
 A direction ``d^k`` satisfies the sufficient descent condition with the
@@ -140,7 +176,7 @@ constant ``c>0`` when
 f(x^k,d^k)\le c\,f(x^k,v(x^k)).
 ```
 
-With `beta = :PRPplus`, `beta = :HSplus` and `beta = :FR`, the solver obtains
+With `beta = :PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus`, the solver obtains
 this condition by the scheme of Algorithm 1 of [Goncalves2020Extension](@cite), which repeats
 the line search with a smaller tolerance. The point ``x^k`` and the direction
 ``d^k`` are computed together, in rounds ``\ell=0,1,\ldots`` from
@@ -157,8 +193,23 @@ parameter ``\beta_{k,\ell}`` at this point and the direction
 f(x^{k,\ell},d^{k,\ell})\le c\,f(x^{k,\ell},v(x^{k,\ell})),
 ```
 
-then ``x^k=x^{k,\ell}`` and ``d^k=d^{k,\ell}``. Otherwise the next round
-uses
+then ``x^k=x^{k,\ell}`` and ``d^k=d^{k,\ell}``. If the test fails and
+``\beta_{k,\ell}<0``, which happens only with `beta = :HZ`, the point is kept,
+``x^k=x^{k,\ell}``, and ``\beta_{k,\ell}`` is replaced by
+
+```math
+\beta_k=\frac{(1-c)\,f(x^k,v(x^k))}{f(x^k,-d^{k-1})} .
+```
+
+The direction ``d^k=v(x^k)+\beta_k d^{k-1}`` is then accepted. It satisfies
+the sufficient descent condition, because ``\beta_k<0`` gives
+
+```math
+f(x^k,d^k)\le f(x^k,v(x^k))-\beta_k\,f(x^k,-d^{k-1})=c\,f(x^k,v(x^k)).
+```
+
+In the remaining case, the test fails with ``\beta_{k,\ell}\ge 0``, and the
+next round uses
 
 ```math
 \varepsilon_{\ell+1}=\min\left\{\frac{-0.75\,(1-c)\,f(x^{k,\ell},v(x^{k,\ell}))}{\beta_{k,\ell}},\;
@@ -180,14 +231,19 @@ The option `sufficient_descent_factor` relaxes the test. With the factor
 f(x^{k,\ell},d^{k,\ell})\le \rho\,c\,f(x^{k,\ell},v(x^{k,\ell})).
 ```
 
-The tolerance ``\varepsilon_{\ell+1}`` uses ``c`` without the factor. The
-default, ``\rho=1``, is the test of [Goncalves2020Extension](@cite).
+The tolerance ``\varepsilon_{\ell+1}`` and the replacement of a negative
+``\beta_{k,\ell}`` use ``c`` without the factor. The default, ``\rho=1``, is
+the test of [Goncalves2020Extension](@cite).
 
 The search is not repeated when ``\varepsilon_{\ell+1}<\varepsilon_T/2``,
 where ``\varepsilon_T`` is the machine epsilon of the type of `x0`. In this
 case ``x^k=x^{k,\ell}`` and ``d^k=v(x^k)``. With ``c=1`` the first term of the
 minimum is zero, so a direction that fails the test is always replaced by
 ``v(x^k)``.
+
+With one objective, ``c\le 1-1/(4\mu)`` and `beta = :HZ`, every direction
+passes the test, and the method is the one of Hager and Zhang with the
+standard Wolfe conditions [Goncalves2020Extension](@cite).
 
 A point ``x^{k,\ell}`` that satisfies the stopping criterion ends the run
 without the test. A point returned with a warning of the line search is
@@ -216,7 +272,7 @@ which follows the algorithm of [LucambioPerez2019Wolfe](@cite). The default,
 [`MOSolvers.CONJUGATE_GRADIENT_LINESEARCH`](@ref), has ``c_1=10^{-4}``,
 ``c_2=0.1`` and steps in ``[10^{-15},10^{10}]``.
 
-With `beta = :PRPplus`, `beta = :HSplus` and `beta = :FR`, the second condition
+With `beta = :PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus`, the second condition
 is replaced by the curvature condition with an upper tolerance
 [Goncalves2020Extension, LucambioPerez2026FletcherReeves](@cite),
 
@@ -226,13 +282,13 @@ c_2\,f(x^k,d^k)\le f(x^k+\alpha d^k,d^k)\le\varepsilon ,
 
 where ``\varepsilon\ge 0`` is given at each line search. With
 ``\varepsilon=+\infty`` these are the standard Wolfe conditions. The
-default line search of these three rules,
+default line search of these five rules,
 [`MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref), is `Wolfe` with
 `condition = :tolerance` and the same constants.
 
 The `linesearch` keyword accepts another `Wolfe`. Its `condition` must be
-`:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with `:PRPplus`,
-`:HSplus` and `:FR`. The default, `nothing`, selects the default line search of the
+`:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with the other five
+rules. The default, `nothing`, selects the default line search of the
 rule. The `minstep` of the line search cannot be larger than
 `initial_step_min` nor than ``1``. `BackTracking`,
 `Wolfe(condition = :standard)` and a condition that the rule does not accept
@@ -278,10 +334,18 @@ The direction returns to ``d^k=v(x^k)`` in the cases below.
   quotient or some directional derivative of the direction is not finite, or
   the direction fails the sufficient descent test with a tolerance below
   ``\varepsilon_T/2``.
+- With `:HZ` and `:HZplus`, ``\Delta_k\le 0`` or ``f(x^k,v(x^k))\ge 0``, the
+  value ``\beta_k^{HZ}`` or some directional derivative of the direction is
+  not finite, or the direction fails the sufficient descent test with
+  ``\beta_k\ge 0`` and a tolerance below ``\varepsilon_T/2``. With `:HZ`, also
+  when rounding prevents the replacement of a negative ``\beta_k``, that is,
+  when ``f(x^k,-d^{k-1})\le 0``, the new value is not finite, or the new
+  direction is not a descent direction.
 
 The field `n_restarts` of the result counts these iterations. A parameter
-``\beta_k^{PRP}`` or ``\beta_k^{HS}`` truncated at zero also gives
-``d^k=v(x^k)``, and this is not counted as a restart.
+``\beta_k^{PRP}``, ``\beta_k^{HS}`` or ``\beta_k^{HZ}`` truncated at zero also
+gives ``d^k=v(x^k)``, and this is not counted as a restart. The replacement of
+a negative ``\beta_k`` is not counted either.
 
 ## [Stopping criterion](@id cg-stopping)
 
@@ -310,11 +374,13 @@ by a linear program. The direction is the same in both cases.
 | `opt_tol` | `nothing` | Tolerance of the test `abs_theta < opt_tol`; `nothing` means ``5\sqrt{\varepsilon}`` |
 | `max_time` | `3600.0` | Time limit, in seconds |
 | `stationarity_norm` | `:euclidean` | Stationarity measure, `:euclidean` or `:max` |
-| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus`, `:HSplus` or `:FR` |
+| `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus`, `:HSplus`, `:FR`, `:HZ` or `:HZplus` |
 | `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD`. Factor ``\delta\in(0,1]`` of `:FR`; `nothing` means ``0.98`` |
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
-| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR`; `nothing` means ``0.4`` |
-| `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR` to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
+| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus`; `nothing` means ``0.4`` |
+| `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of the same rules to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
+| `hz_mu` | `nothing` | Parameter ``\mu>1/4`` of `:HZ` and `:HZplus`; `nothing` means ``1`` |
+| `hz_eta` | `nothing` | Constant ``\bar\eta>0`` of the truncation of `:HZ`; `nothing` means ``0.01`` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert d^0\rVert``) or `:at_least_one` (``\max(1/\lVert d^0\rVert,\,1)``), where ``d^0`` is the first direction |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
@@ -355,6 +421,12 @@ julia> fr = ConjugateGradient(f, Jf, [3.0, 1.0],
 
 julia> converged(fr)
 true
+
+julia> hz = ConjugateGradient(f, Jf, [3.0, 1.0],
+           ConjugateGradient_options(verbose=0, beta=:HZ));
+
+julia> converged(hz)
+true
 ```
 
 ## [Result](@id cg-result)
@@ -367,7 +439,7 @@ method are the following.
 | `abs_theta` | Stationarity measure at `x`, according to `stationarity_norm` |
 | `n_f_evals`, `n_Jf_evals` | Evaluations of ``F`` and of the Jacobian, one per trial step plus the initial one |
 | `n_restarts` | Iterations after the first in which the direction returned to ``v(x)`` |
-| `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus`, `:HSplus` and `:FR` |
+| `n_repeated_searches` | Line searches repeated by the sufficient descent test of `:PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus` |
 | `n_scaled_directions` | Iterations in which the direction of the scaled objectives was formed |
 
 Besides `:optimality_tolerance`, the values of `status` are `:max_iter`,
@@ -400,6 +472,12 @@ descent direction available). See [Results and stopping](@ref).
       point of the solver is not in the statement of the scheme: the line
       search is not repeated when the tolerance is below
       ``\varepsilon_T/2``.
+    - **Hager–Zhang parameter.** The rules `:HZ` and `:HZplus` are not in the
+      article. They follow the scheme and the constants of
+      [Goncalves2020Extension](@cite). In addition to the threshold
+      ``\varepsilon_T/2``, the solver checks that the direction obtained by
+      the replacement of a negative ``\beta_k`` is a descent direction in
+      floating point.
     - **Descent safeguard.** In exact arithmetic, ``v(x)`` is a descent
       direction for every objective. In floating point, the test
       ``f(x,v(x))<0`` can fail when some gradient is many orders of

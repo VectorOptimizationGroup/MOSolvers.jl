@@ -94,8 +94,19 @@
   the sufficient descent test (`sufficient_descent`, `sufficient_descent_factor`) and the repeated
   line search of `:PRPplus` and `:HSplus`; `tau` must be `nothing`. Runs with the other rules are
   unchanged.
-- Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus`, `:HSplus` or `:FR`): line
-  searches repeated after a failed sufficient descent test; 0 otherwise.
+- `ConjugateGradient_options(beta=:HZ | :HZplus)`: the Hager–Zhang parameter of Gonçalves and
+  Prudente (2020), `β^HZ = (τ₁ - μ·f(xₖ, dₖ₋₁)·(τ₁ + τ₃)/Δ)/Δ`, with
+  `τ₁ = -f(xₖ, v(xₖ)) + f(xₖ₋₁, v(xₖ))`, `τ₃ = f(xₖ, v(xₖ₋₁)) - f(xₖ₋₁, v(xₖ₋₁))`,
+  `Δ = f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)` and the new option `hz_mu` (`μ > 1/4`, default `1`). `:HZ` uses
+  `β = max(β^HZ, -1/(‖dₖ₋₁‖·min(η̄, ‖v(xₖ₋₁)‖)))`, with the new option `hz_eta` (`η̄ > 0`, default
+  `0.01`), and `:HZplus` uses `β = max(β^HZ, 0)`. These rules use the line search, the sufficient
+  descent test (`sufficient_descent`, `sufficient_descent_factor`) and the repeated line search of
+  `:PRPplus`, `:HSplus` and `:FR`. With `:HZ`, a negative `β` whose direction fails the test is
+  replaced by `β = (1 - c)·f(xₖ, v(xₖ))/f(xₖ, -dₖ₋₁)`, without repeating the line search.
+  `beta_factor` and `tau` must be `nothing` with these rules, `hz_eta` with `:HZplus`, and `hz_mu`
+  and `hz_eta` with the others. Runs with the other rules are unchanged.
+- Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus`, `:HSplus`, `:FR`, `:HZ` or
+  `:HZplus`): line searches repeated after a failed sufficient descent test; 0 otherwise.
 - Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
   direction was that of the scaled objectives (see Changed); 0 for the other solvers.
 
