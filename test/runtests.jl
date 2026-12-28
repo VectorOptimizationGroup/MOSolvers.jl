@@ -26,4 +26,5 @@ using Test
     include("conjugate_gradient_prp_hs_tests.jl")
     include("conjugate_gradient_prp_hs_reference_tests.jl")
     include("conjugate_gradient_fr_tests.jl")
+    include("conjugate_gradient_fr_reference_tests.jl")
 end
