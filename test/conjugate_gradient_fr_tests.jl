@@ -55,6 +55,7 @@ end
 struct SpySpec_p4{W}
     spec::W
     events::Vector{Any}
+    minstep::Float64
     maxstep::Float64
 end
 struct SpySearch_p4{S}
@@ -82,7 +83,7 @@ function spy_run_p4(f, Jf, x0::Vector{T}, options; linesearch=nothing) where {T}
     f!(F, y) = (result.n_f_evals += 1; F .= f(y); F)
     Jf!(J, y) = (result.n_Jf_evals += 1; J .= Jf(y); J)
     MOSolvers._ConjugateGradient_optimize!(result, f!, Jf!, F0, params, rule, MOSolvers.noop_callback;
-                                           linesearch=SpySpec_p4(spec, events, Float64(spec.maxstep)))
+                                           linesearch=SpySpec_p4(spec, events, Float64(spec.minstep), Float64(spec.maxstep)))
     return result, events
 end
 

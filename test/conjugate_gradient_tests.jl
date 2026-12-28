@@ -167,6 +167,16 @@ end
     end
 end
 
+@testset "ConjugateGradient: the first trial step is not below the minstep of the line search" begin
+    # ‖d₀‖ ≈ 1e16, so 1/‖d₀‖ is below the minstep of the default line searches, 1e-15.
+    f(x) = [1e16 * x[1]^2 / 2 + x[2]^2 / 2]
+    Jf(x) = [1e16 * x[1] x[2]]
+    for beta in (:DY, :CD, :mDY, :PRPplus, :HSplus, :FR)
+        r = ConjugateGradient(f, Jf, [1.0, 1.0], quiet_cg(; beta, max_iter=50))
+        @test r.status === :max_iter
+    end
+end
+
 @testset "ConjugateGradient: a line-search warning accepts the step and restarts" begin
     # maxstep = 1e-3 far from the solution: every search stops at :maximum_step, so the run is the
     # steepest descent method with the fixed step 1e-3 and every iteration after the first restarts.
