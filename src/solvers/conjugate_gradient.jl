@@ -109,8 +109,8 @@ Create a public `ConjugateGradientOptions` configuration object.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
-- `first_step::Symbol = :inverse_norm`: First trial step of the first iteration, before the bound
-  `maxstep` of the line search: `:inverse_norm` gives `1/‖d₀‖`, the rule stated by Lucambio
+- `first_step::Symbol = :inverse_norm`: First trial step of the first iteration, before the bounds
+  `minstep` and `maxstep` of the line search: `:inverse_norm` gives `1/‖d₀‖`, the rule stated by Lucambio
   Pérez and Prudente (2018); `:at_least_one` gives `max(1/‖d₀‖, 1)`, where `d₀` is the first
   direction.
 
@@ -594,8 +594,8 @@ the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),
 
 and `xₖ₊₁ = xₖ + αₖdₖ`, where `αₖ` satisfies the strong Wolfe conditions. The first trial step
-is `min(1/‖d₀‖, maxstep)` in the first iteration (`min(max(1/‖d₀‖, 1), maxstep)` with
-`first_step = :at_least_one`) and
+is `1/‖d₀‖` in the first iteration (`max(1/‖d₀‖, 1)` with `first_step = :at_least_one`), limited
+to the interval `[minstep, maxstep]` of the line search, and
 `αₖ₋₁·f(xₖ₋₁, dₖ₋₁)/f(xₖ, dₖ)` afterwards, truncated to
 `[initial_step_min, min(initial_step_max, maxstep)]` (the upper bound prevails).
 
@@ -739,7 +739,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
     end
     evaluator = WolfeEvaluator(f!, Jf!, T, n, m)
     ls = configure_conjugate_gradient_linesearch(linesearch, F!, evaluator, T, n, m)
-    maxstep = T(linesearch.maxstep)
+    minstep, maxstep = T(linesearch.minstep), T(linesearch.maxstep)
 
     if options.verbose > 0
         print_optimizer_header("ConjugateGradient", options, n, m)
@@ -806,7 +806,8 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
         theta_dir = maximum(state.slopes)
 
         alpha0 = if first_iteration
-            min(options.first_step === :at_least_one ? max(inv(norm(state.d)), one(T)) : inv(norm(state.d)), maxstep)
+            clamp(options.first_step === :at_least_one ? max(inv(norm(state.d)), one(T)) : inv(norm(state.d)),
+                  minstep, maxstep)
         else
             min(max(state.alpha_prev * state.theta_dir_prev / theta_dir, options.initial_step_min),
                 options.initial_step_max, maxstep)
