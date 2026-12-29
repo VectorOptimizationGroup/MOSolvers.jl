@@ -49,6 +49,8 @@ constants(::Type{T}, p) where {T} =
 fdir(J, u) = maximum(J * u)                                          # f(x, u), J = JF(x)
 steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])       # v(x)
 descent(slopes) = all(isfinite, slopes) && maximum(slopes) < 0
+# Bound of the rounding in f(x, v + βd) ≤ f(x, v) + |β|f(x, -d), β < 0, all products computed.
+rounding(J, v, β, d) = (length(d) + 4) * eps(eltype(d)) * maximum(abs.(J) * (abs.(v) + abs(β) * abs.(d)))
 
 # β^HZ from the six values of f: fxv = f(xₖ, vₖ), fpv = f(xₖ₋₁, vₖ), fxd = f(xₖ, dₖ₋₁),
 # fpd = f(xₖ₋₁, dₖ₋₁), fxvp = f(xₖ, vₖ₋₁) and fpvp = f(xₖ₋₁, vₖ₋₁).
@@ -114,8 +116,8 @@ const RESTARTS = (:warning, :invalid, :nonfinite, :cut, :refused_beta, :refused_
 # θₖ = f(xₖ, dₖ), f(xₖ, v(xₖ)), the kind of the direction, whether the direction is that of the
 # scaled objectives and whether the search ended with a warning; per round, the tolerance, the
 # step, f at the point obtained along the direction of the search, the β tested there, its lower
-# bound and the β that replaces it; per point, ‖v(x)‖²/2 and the change of x in the ∞-norm,
-# relative to max(1, ‖x‖∞) of the previous point; and every point at which F is evaluated. The
+# bound, the β that replaces it and the rounding of their comparison; per point, ‖v(x)‖²/2 and
+# the change of x in the ∞-norm, relative to max(1, ‖x‖∞) of the previous point; and every point at which F is evaluated. The
 # kind of a direction and the restart are recorded when the direction is formed, so they include
 # an iteration whose search fails; `pending` is the kind of the direction that no iteration used.
 function reference(f, Jf, x0::AbstractVector{T}, p; search=SEARCH, first_step=:inverse_norm,
@@ -179,7 +181,8 @@ function reference(f, Jf, x0::AbstractVector{T}, p; search=SEARCH, first_step=:i
             warn ? (kindn = :warning) : stop && (kindn = :stop)
             push!(rounds, (; iter=k + 1, ε=ε === nothing ? T(Inf) : ε, α, fxd, θ, warn, kind=kindn,
                            β=b === nothing ? T(NaN) : b, bound=lower_bound(q, norm(d), norm(v)),
-                           new=kindn === :corrected ? new[2] : T(NaN)))
+                           new=kindn === :corrected ? new[2] : T(NaN),
+                           slack=kindn === :corrected ? rounding(Jn, vn, b, d) / fdir(Jn, -d) : zero(T)))
             kindn === :repeat || (new === nothing || ((dn, βn) = new); break)
             nrep += 1
             α0, ε = α, εn
@@ -216,9 +219,11 @@ end
 #   β = (yᵀgₖ - μ·‖y‖²·gₖᵀdₖ₋₁/(dₖ₋₁ᵀy))/(dₖ₋₁ᵀy),
 # truncated at -1/(‖dₖ₋₁‖·min{η̄, ‖gₖ₋₁‖}) or at zero. With μ = 2 it is the β of Hager and Zhang.
 # The products with y are expanded in products of gₖ and gₖ₋₁, and `ok_y` records that the form
-# with y agrees to the rounding of the terms. The test is gₖᵀdₖ ≤ -ρc‖gₖ‖², a negative β that
-# fails it is replaced by (1 - c)‖gₖ‖²/(gₖᵀdₖ₋₁), and the tolerance of the next search is
-# min{0.75(1 - c)‖gₖ‖²/β, gₖᵀdₖ₋₁/2}. It has no descent safeguard. Inner products are taken as a
+# with y agrees to the rounding of the terms: the rounding of gₖ₋₁ᵀgₖ is relative to
+# |gₖ₋₁|ᵀ|gₖ|, not to |gₖ₋₁ᵀgₖ|, which is much smaller after a nearly exact search, and the errors
+# of the two forms add to less than (n + 12)eps times `size_b`. The test is gₖᵀdₖ ≤ -ρc‖gₖ‖²,
+# a negative β that fails it is replaced by (1 - c)‖gₖ‖²/(gₖᵀdₖ₋₁), and the tolerance of the next
+# search is min{0.75(1 - c)‖gₖ‖²/β, gₖᵀdₖ₋₁/2}. It has no descent safeguard. Inner products are taken as a
 # row times a vector, the order of summation of a 1 × n Jacobian times a vector.
 rowdot(a, b) = only(reshape(a, 1, :) * b)
 function scalar_reference(f, g, x0::AbstractVector{T}, p; search=SEARCH, first_step=:inverse_norm,
@@ -277,7 +282,8 @@ function scalar_reference(f, g, x0::AbstractVector{T}, p; search=SEARCH, first_s
             else
                 y = gn - gx
                 by = (dot(y, gn) - μ * dot(y, y) * gd / dy) / dy
-                size_b = (gg + abs(gp) + μ * abs(gd) * (gg + pp + 2abs(gp)) / dy) / dy
+                ag = dot(abs.(gx), abs.(gn))
+                size_b = (gg + ag + μ * abs(gd) * (gg + pp + 2ag) / dy) / dy
                 ok_y &= !isfinite(size_b) || !isfinite(by) || abs(b - by) <= 64eps(T) * size_b + floatmin(T)
                 bn = max(b, bound)
                 candidate = -gn + bn * d
@@ -302,7 +308,8 @@ function scalar_reference(f, g, x0::AbstractVector{T}, p; search=SEARCH, first_s
                 end
             end
             push!(rounds, (; iter=k + 1, ε=ε === nothing ? T(Inf) : ε, α, fxd=gd, θ, warn, kind=kindn, β=bn, bound,
-                           new=kindn === :corrected ? βn : T(NaN)))
+                           new=kindn === :corrected ? βn : T(NaN),
+                           slack=kindn === :corrected ? rounding(reshape(gn, 1, :), -gn, bn, d) / -gd : zero(T)))
             kindn === :repeat || break
             nrep += 1
             α0, ε = α, εn
@@ -387,7 +394,7 @@ function check_reference(ref)
     @test all(k -> ref.kinds[k] in (:conjugate, :zero, :corrected) ? isfinite(ref.betas[k]) : isnan(ref.betas[k]),
               eachindex(ref.betas))
     @test all(s -> isnan(s.β) || s.β >= s.bound, ref.rounds)
-    @test all(s -> isnan(s.new) || s.β * (1 + sqrt(eps(T))) <= s.new <= 0, ref.rounds)
+    @test all(s -> isnan(s.new) || s.β - s.slack <= s.new <= 0, ref.rounds)
     q.beta === :HZplus && @test !any(s -> s.β < 0 || s.kind in (:corrected, :refused_beta, :refused_direction), ref.rounds)
     @test ref.nres == count(in(RESTARTS), ref.kinds[2:end])
     @test ref.nrep == count(s -> isfinite(s.ε), ref.rounds) + ref.failed_repeated
@@ -597,7 +604,9 @@ end
 # Descent safeguard. Problem AP4 of Ansary and Panda (2014) at a point where f₃ ≈ 8.2e33 and
 # ‖v(x)‖ ≈ 780: v(x⁰) fails the descent test by rounding, and the first direction is that of
 # the scaled objectives. Then f(x⁰, v(x⁰)) ≥ 0, the β at x¹ is not valid, and the second
-# direction is a restart.
+# direction is a restart. Whether v(x⁰) fails at a given point depends on the last bits of JF(x⁰),
+# so each case starts a few units of rounding away from the others, and the safeguard is asked of
+# the set of cases.
 ap4(x) = [((x[1] - 1)^4 + 2(x[2] - 2)^4 + 3(x[3] - 3)^4) / 9,
           exp(sum(x) / 3) + sum(abs2, x),
           (3exp(-x[1]) + 4exp(-x[2]) + 3exp(-x[3])) / 12]
@@ -611,13 +620,16 @@ const AP4_X0 = [81.32733364707173, -79.1921185612469, 19.469459108660686]
 
 @testset "ConjugateGradient :HZ, :HZplus with the descent safeguard (AP4)" begin
     f, Jf, x0 = typed(Float64, ap4, ap4_J, AP4_X0)
-    for p in CASES
-        r, seen = solve(f, Jf, x0, p; max_iter=300)
-        ref = reference(f, Jf, x0, p; max_iter=300)
+    scaled = 0
+    for (i, p) in enumerate(CASES)
+        x = x0 .* (1 .+ (i - 1) * eps() .* [1, -1, 2])
+        r, seen = solve(f, Jf, x, p; max_iter=300)
+        ref = reference(f, Jf, x, p; max_iter=300)
         compare(r, seen, ref; group=:safeguard, T=Float64, m=3)
         check_reference(ref)
-        @test ref.scaled[1]
+        scaled += ref.scaled[1]
     end
+    @test scaled > 0
 end
 
 # Restarts by overflow. At x⁰ = 0 the gradient of every objective is (-a, 0) with a small, and
@@ -698,12 +710,16 @@ end
 
 # Properties on a seeded net of problems, besides the comparison with the reference. The
 # direction of each iteration is rebuilt from the iterates of the solver: dₖ is v(xₖ), or
-# v(xₖ) + βdₖ₋₁ with the β of the article or with the one that replaces it, whichever is parallel
-# to xₖ₊₁ - xₖ. Then f(xₖ, dₖ) < 0, no objective increases in a step of a search that ends without
-# a warning, and the sufficient descent test holds with the constant ρc, also after a
-# replacement. The limits of the rebuilt direction are those of the net of :FR: a step of the
-# size of the rounding of xₖ has no direction to compare, the decrease of the objectives is
-# tested with ≤, and the steps of the searches that end with a warning are left out of it.
+# v(xₖ) + βdₖ₋₁ with the β of the article or with the one that replaces it, according to the kind
+# of the direction in the reference, whose iterates are those of the solver. The step does not
+# tell them apart when βdₖ₋₁ is small: their angle can be below the rounding of xₖ₊₁ - xₖ while
+# only one of them passes the test. Then dₖ is parallel to xₖ₊₁ - xₖ, f(xₖ, dₖ) < 0, no objective
+# increases in a step of a search that ends without a warning, and the sufficient descent test
+# holds with the constant ρc. After a replacement f(xₖ, dₖ) can be equal to c·f(xₖ, v(xₖ)) in
+# exact arithmetic, and the test holds up to the bound `rounding`. The limits of the rebuilt
+# direction are those of the net of :FR: a step of the size of the rounding of xₖ has no direction
+# to compare, the decrease of the objectives is tested with ≤, and the steps of the searches that
+# end with a warning are left out of it.
 tol_of(::Type{Float64}) = 1e-8
 tol_of(::Type{Float32}) = 1f-3
 function random_problem(rng, n, m, convex)
@@ -716,36 +732,39 @@ function random_problem(rng, n, m, convex)
     return f, Jf
 end
 
-function check_properties(f, Jf, r, p, warned, ::Type{T}) where {T}
+function check_properties(f, Jf, r, p, ref, ::Type{T}) where {T}
     q = constants(T, p)
     tol = tol_of(T)
     xs = r.x_trace
     ok_dir = ok_step = ok_descent = ok_sufficient = ok_decrease = true
     dprev, vprev, Jprev = nothing, nothing, nothing
-    for k in 1:length(xs)-1
+    # The limit and the NaN are only met by a run that differs from the reference
+    for k in 1:min(length(xs) - 1, ref.iter)
         x, s = xs[k], xs[k+1] - xs[k]
         J = Jf(x)
         v = steepest(J)
         fxv = fdir(J, v)
-        cands = [v]
-        if dprev !== nothing
+        kind = ref.kinds[k]
+        d, slack = v, zero(T)
+        if kind in (:conjugate, :zero, :corrected)
             β = article_beta(q, fxv, fdir(Jprev, v), fdir(J, dprev), fdir(Jprev, dprev), fdir(J, vprev), fdir(Jprev, vprev),
                              norm(dprev), norm(vprev))
-            β === nothing || push!(cands, v + β * dprev)
-            β2 = β !== nothing && β < 0 ? replaced_beta(q.c, fxv, fdir(J, -dprev)) : nothing
-            β2 === nothing || push!(cands, v + β2 * dprev)
+            if kind === :corrected
+                ok_dir &= β !== nothing && β < 0
+                β = replaced_beta(q.c, fxv, fdir(J, -dprev))
+            end
+            β = something(β, T(NaN))
+            d = v + β * dprev
+            kind === :corrected && (slack = rounding(J, v, β, dprev))
         end
-        cosines = [dot(s, d) / (norm(s) * norm(d)) for d in cands]
-        j = argmax(cosines)
-        d = cands[j]
         if norm(s) >= eps(T) * norm(x) / sqrt(tol)
-            ok_dir &= cosines[j] > 1 - tol
+            ok_dir &= dot(s, d) / (norm(s) * norm(d)) > 1 - tol
             ok_step &= dot(s, d) > 0
         end
         θ = fdir(J, d)
         ok_descent &= θ < 0
-        ok_sufficient &= θ <= q.ρ * q.c * fxv + tol * abs(fxv)
-        ok_decrease &= get(warned, k, false) || all(f(xs[k+1]) .<= f(x))
+        ok_sufficient &= θ <= q.ρ * q.c * fxv + slack
+        ok_decrease &= ref.warned[k] || all(f(xs[k+1]) .<= f(x))
         dprev, vprev, Jprev = d, v, J
     end
     @test ok_dir
@@ -776,7 +795,7 @@ const STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :evalu
             ref = reference(fT, JT, xT, p; max_iter)
             compare(r, seen, ref; group=:net, T, m)
             check_reference(ref)
-            check_properties(fT, JT, r, p, ref.warned, T)
+            check_properties(fT, JT, r, p, ref, T)
             if m == 1
                 scalar = scalar_reference(Erased{T}(x -> fT(x)[1]), Erased{Vector{T}}(x -> vec(JT(x))), xT, p; max_iter)
                 compare(r, seen, scalar; group=:scalar, T, m)

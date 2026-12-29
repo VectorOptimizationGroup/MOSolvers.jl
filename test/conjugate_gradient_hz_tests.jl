@@ -419,10 +419,11 @@ function check_events_p5(r, events, beta::Symbol, mu::T, eta::T, c::T, c_2::T, f
                 ok &= eps(T) / 2 <= e.upper_tol <= e.fdprev / 2 && e.beta > 0
             end
         else
-            # Correction: same point, smaller |β|, and a direction that satisfies the test with c
+            # Correction: same point, smaller |β| up to rounding, and a direction that satisfies the test with c
             corrections += 1
             ok &= beta === :HZ && raw < 0 && fxd > factor * c * e.fxv - slack
-            ok &= isapprox(e.beta, (1 - c) * e.fxv / maximum(e.JF * -e.d_prev); rtol=8eps(T)) && raw <= e.beta <= 0
+            fxmd = maximum(e.JF * -e.d_prev)
+            ok &= isapprox(e.beta, (1 - c) * e.fxv / fxmd; rtol=8eps(T)) && raw * fxmd - slack <= e.beta * fxmd <= 0
             ok &= e.verdict === :accept && e.prepared && !e.restart
             ok &= maximum(e.JF * e.d) <= c * e.fxv + slack && maximum(e.JF * e.d) < 0
         end
@@ -468,20 +469,26 @@ end
     r, events = spy_run_p5(f, Jf, x0, quiet_p5(beta=:HZ))
     ok, corrections = check_events_p5(r, events, :HZ, 1.0, 0.01, 0.4, 0.1)
     @test converged(r) && ok && corrections > 0
-    f, Jf, x0 = pair_p5
+    # Whether one run repeats a search depends on its rounding, so this is asked of the set of runs
     for beta in rules_p5
         options = quiet_p5(; beta, sufficient_descent=0.9, store_level=:medium)
-        r, events = spy_run_p5(f, Jf, x0, options)
-        # The observers do not change the run
-        plain = ConjugateGradient(f, Jf, x0, options)
-        @test r.x_trace == plain.x_trace && r.Fval == plain.Fval && r.status === plain.status
-        @test (r.iter, r.n_f_evals, r.n_restarts, r.n_repeated_searches) ==
-              (plain.iter, plain.n_f_evals, plain.n_restarts, plain.n_repeated_searches)
-        ok, corrections = check_events_p5(r, events, beta, 1.0, 0.01, 0.9, 0.1)
-        tests = filter(e -> e.kind === :test, events)
-        @test converged(r) && ok && r.n_repeated_searches > 0
-        @test any(k -> tests[k].verdict === :redo && tests[k+1].verdict === :accept, 1:length(tests)-1)
-        @test (corrections > 0) == (beta === :HZ)
+        repeated, accepted, corrected = 0, 0, 0
+        for (f, Jf, x0) in (pair_p5, chain_p5, rosenbrock_p5)
+            r, events = spy_run_p5(f, Jf, x0, options)
+            # The observers do not change the run
+            plain = ConjugateGradient(f, Jf, x0, options)
+            @test r.x_trace == plain.x_trace && r.Fval == plain.Fval && r.status === plain.status
+            @test (r.iter, r.n_f_evals, r.n_restarts, r.n_repeated_searches) ==
+                  (plain.iter, plain.n_f_evals, plain.n_restarts, plain.n_repeated_searches)
+            ok, corrections = check_events_p5(r, events, beta, 1.0, 0.01, 0.9, 0.1)
+            tests = filter(e -> e.kind === :test, events)
+            @test converged(r) && ok
+            repeated += r.n_repeated_searches
+            accepted += count(k -> tests[k].verdict === :redo && tests[k+1].verdict === :accept, 1:length(tests)-1)
+            corrected += corrections
+        end
+        @test repeated > 0 && accepted > 0
+        @test (corrected > 0) == (beta === :HZ)
     end
 end
 
