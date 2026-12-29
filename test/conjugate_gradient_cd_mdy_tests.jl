@@ -154,17 +154,12 @@ end
         cf(x) = (nf[] += 1; f(x))
         cJ(x) = (nJ[] += 1; Jf(x))
         r = ConjugateGradient(cf, cJ, T.(x0), quiet_p2(; beta, store_level=:low))
-        if name == "three" && beta === :mDY && T === Float32
-            # τ = 1.02 is close to the pure Dai–Yuan β, which is slow on this problem (about 4000
-            # iterations in Float64); in Float32 the run ends as the pure β does, at a trial
-            # point that the line search cannot distinguish from x.
-            @test r.status === :line_search_failure && eltype(r.x) === T
-            @test r.message == "Line search failed: The trial point is indistinguishable from x"
-        elseif name == "three" && beta === :CD && T === Float32
+        if name == "three" && T === Float32
             # The run reaches the resolution of the objectives before the tolerance: from |θ| ≈ 1e-2
             # on, a step lowers the first objective (about 37) by one unit in the last place or
             # less. The rounding of that value decides whether a search ends with a warning (the
-            # step is accepted and the run converges) or finds no step to accept.
+            # step is accepted and the run converges) or finds no step to accept, as in most runs
+            # with :mDY: τ = 1.02 is close to the pure Dai–Yuan β, which is slow on this problem.
             @test eltype(r.x) === T
             if converged(r)
                 @test r.abs_theta < 5sqrt(eps(T))

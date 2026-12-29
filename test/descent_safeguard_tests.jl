@@ -44,13 +44,22 @@ const x_big = [81.32733364707173, -79.1921185612469, 19.469459108660686]
     @test MOSolvers._scaled_descent_direction!(d32, s32, J32) == (maximum(s32) < 0)
 end
 
+# Whether v(x) fails the test at a given point depends on the last bits of JF(x): the runs start
+# at the first point, a few units of rounding away from x_big, where it fails.
+function safeguard_start()
+    points = (x_big .* (1 .+ i * eps() .* [1, -1, 2]) for i in 0:199)
+    fails(J) = !(maximum(J * -(J' * MOSolvers.steepest_descent_weights(J)[1])) < 0)
+    return first(Iterators.filter(x -> fails(ap4_J(x)), points))
+end
+
 @testset "Descent safeguard in SteepestDescent and ConjugateGradient (AP4, F₃ ≈ 8e33)" begin
-    sd = SteepestDescent(ap4_f, ap4_J, x_big, SteepestDescent_options(; verbose=0, max_iter=5000);
+    x0 = safeguard_start()
+    sd = SteepestDescent(ap4_f, ap4_J, x0, SteepestDescent_options(; verbose=0, max_iter=5000);
                          linesearch=Wolfe(; condition=:strong))
     @test sd.status !== :numerical_failure && sd.iter >= 1
     @test all(sd.Fval .<= sd.F_init)
     @test converged(sd)
-    cg = ConjugateGradient(ap4_f, ap4_J, x_big, ConjugateGradient_options(; verbose=0, max_iter=5000))
+    cg = ConjugateGradient(ap4_f, ap4_J, x0, ConjugateGradient_options(; verbose=0, max_iter=5000))
     @test cg.status !== :numerical_failure && cg.iter >= 1
     @test all(cg.Fval .<= cg.F_init)
     @test converged(cg)

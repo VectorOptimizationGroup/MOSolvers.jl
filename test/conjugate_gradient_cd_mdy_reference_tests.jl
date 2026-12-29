@@ -30,6 +30,8 @@ end
 
 fdir(J, u) = maximum(J * u)                                          # f(x, u), J = JF(x)
 steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])       # v(x)
+# Bound of the rounding in f(x, v + βd) ≤ f(x, v) + βf(x, d), β ≥ 0, all products computed.
+rounding(J, v, β, d) = (length(d) + 8) * eps(eltype(d)) * maximum(abs.(J) * (abs.(v) + β * abs.(d)))
 
 # β of the article, with fxv = f(xₖ, v(xₖ)), fxdprev = f(xₖ, dₖ₋₁), θprev = f(xₖ₋₁, dₖ₋₁):
 #   CD   η·fxv/θprev
@@ -58,7 +60,8 @@ next_trial(::Type{T}, αprev, θprev, θ, maxstep) where {T} =
     min(max(αprev * θprev / θ, T(1e-2)), min(T(1e2), maxstep))
 
 # Multiobjective reference. Per iteration it keeps β (NaN when the direction is v(xₖ)),
-# θₖ = f(xₖ, dₖ), f(xₖ, v(xₖ)), f(xₖ, dₖ₋₁) and whether the search ended with a warning.
+# θₖ = f(xₖ, dₖ), f(xₖ, v(xₖ)), f(xₖ, dₖ₋₁), the bound of the rounding of θₖ (zero when the direction
+# is v(xₖ)) and whether the search ended with a warning.
 function reference(f, Jf, x0::AbstractVector{T}, rule; par=nothing, search=SEARCH, first_step=:inverse_norm,
                    opt_tol=5sqrt(eps(T)), max_iter=5000) where {T}
     p = rule_parameter(T, rule, par, search)
@@ -67,10 +70,11 @@ function reference(f, Jf, x0::AbstractVector{T}, rule; par=nothing, search=SEARC
     nf, nJ = 1, 1
     trial!(Fy, Dy, y, d) = (nf += 1; nJ += 1; Fy .= f(y); Dy .= Jf(y) * d; nothing)
     ls = configure_linesearch(search, (Fy, y) -> error("unused"), copy(x0), copy(F); value_derivative! = trial!)
-    xs, alphas, betas, thetas, fxvs, fxds, warned = [copy(x)], T[], T[], T[], T[], T[], Bool[]
+    xs, alphas, betas, thetas, fxvs, fxds, slacks, warned = [copy(x)], T[], T[], T[], T[], T[], T[], Bool[]
     nres, after_warning = 0, false
     dprev, θprev, αprev = similar(x0), zero(T), zero(T)
-    finish(status) = (; status, x, iter=length(alphas), nf, nJ, nres, xs, alphas, betas, thetas, fxvs, fxds, warned)
+    finish(status) = (; status, x, iter=length(alphas), nf, nJ, nres, xs, alphas, betas, thetas, fxvs, fxds, slacks,
+                       warned)
     while true
         v = steepest(J)
         all(isfinite, v) || return finish(:subproblem_failure)
@@ -97,6 +101,7 @@ function reference(f, Jf, x0::AbstractVector{T}, rule; par=nothing, search=SEARC
         after_warning = r.status === :warning
         push!(alphas, r.alpha); push!(betas, β === nothing ? T(NaN) : β); push!(thetas, θ)
         push!(fxvs, fxv); push!(fxds, fxd); push!(warned, after_warning)
+        push!(slacks, β === nothing ? zero(T) : rounding(J, v, β, dprev))
         dprev, θprev, αprev = d, θ, r.alpha
         x, F = copy(r.x_trial), copy(r.F_trial)
         push!(xs, copy(x))
@@ -120,10 +125,11 @@ function scalar_reference(f, g, x0::AbstractVector{T}, rule; par=nothing, search
     nf, nJ = 1, 1
     trial!(Fy, Dy, y, d) = (nf += 1; nJ += 1; Fy[1] = f(y); Dy[1] = rowdot(g(y), d); nothing)
     ls = configure_linesearch(search, (Fy, y) -> error("unused"), copy(x0), copy(F); value_derivative! = trial!)
-    xs, alphas, betas, thetas, fxvs, fxds, warned = [copy(x)], T[], T[], T[], T[], T[], Bool[]
+    xs, alphas, betas, thetas, fxvs, fxds, slacks, warned = [copy(x)], T[], T[], T[], T[], T[], T[], Bool[]
     nres, after_warning = 0, false
     dprev, θprev, αprev = similar(x0), zero(T), zero(T)
-    finish(status) = (; status, x, iter=length(alphas), nf, nJ, nres, xs, alphas, betas, thetas, fxvs, fxds, warned)
+    finish(status) = (; status, x, iter=length(alphas), nf, nJ, nres, xs, alphas, betas, thetas, fxvs, fxds, slacks,
+                       warned)
     while true
         dot(gx, gx) / 2 < opt_tol && return finish(:optimality_tolerance)
         k = length(alphas)
@@ -155,6 +161,7 @@ function scalar_reference(f, g, x0::AbstractVector{T}, rule; par=nothing, search
         after_warning = r.status === :warning
         push!(alphas, r.alpha); push!(betas, β === nothing ? T(NaN) : β); push!(thetas, θ)
         push!(fxvs, -gg); push!(fxds, gd); push!(warned, after_warning)
+        push!(slacks, β === nothing ? zero(T) : rounding(reshape(gx, 1, :), gx, β, dprev))
         dprev, θprev, αprev = d, θ, r.alpha
         x, F = copy(r.x_trial), copy(r.F_trial)
         push!(xs, copy(x))
@@ -193,15 +200,15 @@ end
 
 # Sufficient descent of the reference iterations, f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ)): c = 1 - σ for
 # 0 ≤ β ≤ β^CD (Lemma 5.3 of the article) and c = τ/(τ + σ) for β^mDY ((25) in Theorem 5.7),
-# with the strong Wolfe search; it is trivial when the direction is v(xₖ).
+# with the strong Wolfe search, up to the bound `rounding`; it is trivial when the direction is
+# v(xₖ).
 function descent_constant(::Type{T}, rule, par, search) where {T}
     σ = T(search.c_2)
     rule === :CD && return 1 - σ
     τ = rule_parameter(T, rule, par, search)
     return τ / (τ + σ)
 end
-sufficient_descent(ref, c, tol) =
-    all(k -> ref.thetas[k] <= c * ref.fxvs[k] + tol * abs(ref.fxvs[k]), eachindex(ref.thetas))
+sufficient_descent(ref, c) = all(k -> ref.thetas[k] <= c * ref.fxvs[k] + ref.slacks[k], eachindex(ref.thetas))
 
 # 0 ≤ β^mDY ≤ β^DY in the conjugate iterations of a reference run with τ ≥ 1: the numerators are
 # equal, and the denominator of β^DY, f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁), is positive and not larger.
@@ -284,7 +291,7 @@ typed(::Type{Float32}, f, Jf, x0) = (in32(f), in32(Jf), Float32.(x0))
         scalar = scalar_reference(fT, gT, T.(x0), rule; par)
         compare(r, calls, scalar; rtol=rtol_of(T))
         compare(r, calls, reference(F, J, T.(x0), rule; par); rtol=rtol_of(T))
-        @test sufficient_descent(scalar, descent_constant(T, rule, par, SEARCH), tol_of(T))
+        @test sufficient_descent(scalar, descent_constant(T, rule, par, SEARCH))
         rule === :mDY && @test below_dai_yuan(scalar, tol_of(T))
         # The defaults converge in Float64.
         par === nothing && T === Float64 && @test converged(r)
@@ -298,7 +305,7 @@ end
         @test eltype(r.x) === T
         ref = reference(fT, JT, xT, rule; par)
         compare(r, calls, ref; rtol=rtol_of(T))
-        @test sufficient_descent(ref, descent_constant(T, rule, par, SEARCH), tol_of(T))
+        @test sufficient_descent(ref, descent_constant(T, rule, par, SEARCH))
         rule === :mDY && @test below_dai_yuan(ref, tol_of(T))
         par === nothing && T === Float64 && @test converged(r)
     end
@@ -313,7 +320,7 @@ end
         r, calls = solve(fT, JT, xT, rule; search, first_step)
         ref = reference(fT, JT, xT, rule; search, first_step)
         compare(r, calls, ref; rtol=rtol_of(T))
-        @test sufficient_descent(ref, descent_constant(T, rule, nothing, search), tol_of(T))
+        @test sufficient_descent(ref, descent_constant(T, rule, nothing, search))
     end
     # The two first steps differ at x⁰ of these problems (‖v(x⁰)‖ > 1).
     a, _ = solve(f, Jf, x0, :CD)
@@ -342,9 +349,12 @@ end
 
 # Properties on a seeded net of problems, besides the comparison with the reference. The
 # direction of each iteration is rebuilt from the iterates of the solver: dₖ is v(xₖ) (restart)
-# or v(xₖ) + βdₖ₋₁ with the β of the article, whichever is parallel to xₖ₊₁ - xₖ. Then
-# f(xₖ, dₖ) < 0, no objective increases in a step of a search that ends without a warning, and the
-# sufficient descent condition of the rule holds (trivially on a restart).
+# or v(xₖ) + βdₖ₋₁ with the β of the article, according to the β of the reference (NaN on a
+# restart), whose iterates are those of the solver. The step does not tell them apart when
+# their angle is below the rounding of xₖ₊₁ - xₖ: with a small βdₖ₋₁, or with a step of the size of
+# the rounding of xₖ. Then dₖ is parallel to xₖ₊₁ - xₖ, f(xₖ, dₖ) < 0, no objective increases in a
+# step of a search that ends without a warning, and the sufficient descent condition of the rule
+# holds up to the bound `rounding` (trivially on a restart).
 #
 # Two limits of the rebuilt direction, both met in Float32. A step of the size of the rounding
 # of xₖ (‖xₖ₊₁ - xₖ‖ below eps·‖xₖ‖/√tol; they come from searches that end with a warning) has no
@@ -363,44 +373,36 @@ function random_problem(rng, n, m, convex)
     return f, Jf
 end
 
-function check_properties(f, Jf, r, rule, par, warned, ::Type{T}) where {T}
+function check_properties(f, Jf, r, rule, par, ref, ::Type{T}) where {T}
     p = rule_parameter(T, rule, par, SEARCH)
     c = descent_constant(T, rule, par, SEARCH)
     tol = tol_of(T)
     xs = r.x_trace
     ok_dir = ok_step = ok_descent = ok_sufficient = ok_decrease = ok_bound = true
-    restarts = 0
     dprev, θprev = nothing, zero(T)
-    for k in 1:length(xs)-1
+    # The limit and the NaN are only met by a run that differs from the reference
+    for k in 1:min(length(xs) - 1, ref.iter)
         x, s = xs[k], xs[k+1] - xs[k]
         J = Jf(x)
         v = steepest(J)
         fxv = fdir(J, v)
-        cands = [v]
-        if dprev !== nothing
+        d, slack = v, zero(T)
+        if !isnan(ref.betas[k])
             fxd = fdir(J, dprev)
-            β = article_beta(rule, p, fxv, fxd, θprev)
-            if β !== nothing
-                push!(cands, v + β * dprev)
-                if rule === :mDY && fxd - θprev > 0
-                    ok_bound &= 0 <= β <= (1 + tol) * (-fxv) / (fxd - θprev)
-                end
+            β = something(article_beta(rule, p, fxv, fxd, θprev), T(NaN))
+            d, slack = v + β * dprev, rounding(J, v, β, dprev)
+            if rule === :mDY && fxd - θprev > 0
+                ok_bound &= 0 <= β <= (1 + tol) * (-fxv) / (fxd - θprev)
             end
         end
-        cosines = [dot(s, d) / (norm(s) * norm(d)) for d in cands]
-        j = argmax(cosines)
-        d = cands[j]
         if norm(s) >= eps(T) * norm(x) / sqrt(tol)
-            ok_dir &= cosines[j] > 1 - tol
+            ok_dir &= dot(s, d) / (norm(s) * norm(d)) > 1 - tol
             ok_step &= dot(s, d) > 0
         end
-        # A restart is visible when the β of the article is not valid, or when the conjugate
-        # candidate is not parallel to the step.
-        k > 1 && (length(cands) == 1 || (j == 1 && cosines[2] < 1 - tol)) && (restarts += 1)
         θ = fdir(J, d)
         ok_descent &= θ < 0
-        ok_sufficient &= θ <= c * fxv + tol * abs(fxv)
-        ok_decrease &= get(warned, k, false) || all(f(xs[k+1]) .<= f(x))
+        ok_sufficient &= θ <= c * fxv + slack
+        ok_decrease &= ref.warned[k] || all(f(xs[k+1]) .<= f(x))
         dprev, θprev = d, θ
     end
     @test ok_dir
@@ -409,7 +411,7 @@ function check_properties(f, Jf, r, rule, par, warned, ::Type{T}) where {T}
     @test ok_sufficient
     @test ok_decrease
     @test ok_bound
-    @test restarts <= r.n_restarts <= r.iter
+    @test r.n_restarts <= r.iter
     if converged(r)
         @test r.abs_theta < 5sqrt(eps(T))
         v = steepest(Jf(r.x))
@@ -436,7 +438,7 @@ const STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :evalu
             @test eltype(r.x) === T && r.status in STATUSES
             ref = reference(fT, JT, xT, rule; par, max_iter)
             compare(r, calls, ref; rtol=rtol_of(T))
-            check_properties(fT, JT, r, rule, par, ref.warned, T)
+            check_properties(fT, JT, r, rule, par, ref, T)
         end
     end
 end

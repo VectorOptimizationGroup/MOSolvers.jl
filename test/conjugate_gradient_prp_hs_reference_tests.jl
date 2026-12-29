@@ -465,7 +465,7 @@ same_run(a, b) = a.status === b.status && a.iter == b.iter && same_bits(a.x_trac
     end
 end
 
-# Descent safeguard. Problem AP4 of Ansary and Panda (2014) at a point where f₃ ≈ 8.2e33 and
+# Descent safeguard. Problem AP4 of Ansary and Panda (2014) near a point where f₃ ≈ 8.2e33 and
 # ‖v(x)‖ ≈ 780: v(x⁰) fails the descent test by rounding, and the first direction is that of
 # the scaled objectives. Then f(x⁰, v(x⁰)) ≥ 0, the denominator of β^PRP at x¹ is not positive,
 # and the second direction of :PRPplus is a restart.
@@ -479,9 +479,16 @@ function ap4_J(x)
             -exp(-x[1])/4   -exp(-x[2])/3   -exp(-x[3])/4]
 end
 const AP4_X0 = [81.32733364707173, -79.1921185612469, 19.469459108660686]
+# Whether v(x) fails the test at a given point depends on the last bits of JF(x): the runs start
+# at the first point, a few units of rounding away from AP4_X0, where it fails.
+function ap4_start(Jf)
+    points = (AP4_X0 .* (1 .+ i * eps() .* [1, -1, 2]) for i in 0:199)
+    return first(Iterators.filter(x -> (J = Jf(x); !descent(J * steepest(J))), points))
+end
 
 @testset "ConjugateGradient :PRPplus and :HSplus with the descent safeguard (AP4)" begin
-    f, Jf, x0 = typed(Float64, ap4, ap4_J, AP4_X0)
+    f, Jf, _ = typed(Float64, ap4, ap4_J, AP4_X0)
+    x0 = ap4_start(Jf)
     # With c = 1 the runs do not converge in thousands of iterations: a cap keeps them short.
     for (rule, c, ρ) in CASES
         r, calls = solve(f, Jf, x0, rule; c, ρ, max_iter=300)
@@ -535,10 +542,13 @@ const FLAT_STARTS = Tuple((T, m, variant) for T in (Float64, Float32) for m in (
 end
 
 # Properties on a seeded net of problems, besides the comparison with the reference. The
-# direction of each iteration is rebuilt from the iterates of the solver: dₖ is v(xₖ) (restart,
-# or β truncated at zero) or v(xₖ) + βdₖ₋₁ with the β of the article, whichever is parallel to
-# xₖ₊₁ - xₖ. Then f(xₖ, dₖ) < 0, no objective increases in a step of a search that ends without
-# a warning, and the sufficient descent test holds with the constant ρc.
+# direction of each iteration is rebuilt from the iterates of the solver: dₖ is v(xₖ) (restart)
+# or v(xₖ) + βdₖ₋₁ with the β of the article, according to the kind of the direction in the
+# reference, whose iterates are those of the solver. The step does not tell them apart when
+# their angle is below the rounding of xₖ₊₁ - xₖ: with a small βdₖ₋₁, or with a step of the size of
+# the rounding of xₖ. Then dₖ is parallel to xₖ₊₁ - xₖ, f(xₖ, dₖ) < 0, no objective increases in a
+# step of a search that ends without a warning, and the sufficient descent test holds with the
+# constant ρc.
 #
 # Two limits of the rebuilt direction, both met in Float32. A step of the size of the rounding
 # of xₖ (‖xₖ₊₁ - xₖ‖ below eps·‖xₖ‖/√tol; they come from searches that end with a warning) has no
@@ -557,37 +567,31 @@ function random_problem(rng, n, m, convex)
     return f, Jf
 end
 
-function check_properties(f, Jf, r, rule, c, ρ, warned, ::Type{T}) where {T}
+function check_properties(f, Jf, r, rule, c, ρ, ref, ::Type{T}) where {T}
     c, ρ = constants(T, c, ρ)
     tol = tol_of(T)
     xs = r.x_trace
     ok_dir = ok_step = ok_descent = ok_sufficient = ok_decrease = true
-    restarts = 0
     dprev, θprev, Jprev, vprev = nothing, zero(T), nothing, nothing
-    for k in 1:length(xs)-1
+    # The limit and the NaN are only met by a run that differs from the reference
+    for k in 1:min(length(xs) - 1, ref.iter)
         x, s = xs[k], xs[k+1] - xs[k]
         J = Jf(x)
         v = steepest(J)
         fxv = fdir(J, v)
-        cands = [v]
-        if dprev !== nothing
+        d = v
+        if ref.kinds[k] in (:conjugate, :truncated)
             β = article_beta(rule, fxv, fdir(Jprev, v), fdir(Jprev, vprev), fdir(J, dprev), θprev)
-            β !== nothing && push!(cands, v + β * dprev)
+            d = v + something(β, T(NaN)) * dprev
         end
-        cosines = [dot(s, d) / (norm(s) * norm(d)) for d in cands]
-        j = argmax(cosines)
-        d = cands[j]
         if norm(s) >= eps(T) * norm(x) / sqrt(tol)
-            ok_dir &= cosines[j] > 1 - tol
+            ok_dir &= dot(s, d) / (norm(s) * norm(d)) > 1 - tol
             ok_step &= dot(s, d) > 0
         end
-        # A restart is visible when the β of the article is not valid, or when the conjugate
-        # candidate is not parallel to the step.
-        k > 1 && (length(cands) == 1 || (j == 1 && cosines[2] < 1 - tol)) && (restarts += 1)
         θ = fdir(J, d)
         ok_descent &= θ < 0
-        ok_sufficient &= θ <= ρ * c * fxv + tol * abs(fxv)
-        ok_decrease &= get(warned, k, false) || all(f(xs[k+1]) .<= f(x))
+        ok_sufficient &= θ <= ρ * c * fxv
+        ok_decrease &= ref.warned[k] || all(f(xs[k+1]) .<= f(x))
         dprev, θprev, Jprev, vprev = d, θ, J, v
     end
     @test ok_dir
@@ -595,7 +599,7 @@ function check_properties(f, Jf, r, rule, c, ρ, warned, ::Type{T}) where {T}
     @test ok_descent
     @test ok_sufficient
     @test ok_decrease
-    @test restarts <= r.n_restarts <= r.iter
+    @test r.n_restarts <= r.iter
     if converged(r)
         @test r.abs_theta < 5sqrt(eps(T))
         v = steepest(Jf(r.x))
@@ -620,7 +624,7 @@ const STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :evalu
             ref = reference(fT, JT, xT, rule; c, ρ, max_iter)
             compare(r, calls, ref; group=:net, rule, T)
             check_reference(ref)
-            check_properties(fT, JT, r, rule, c, ρ, ref.warned, T)
+            check_properties(fT, JT, r, rule, c, ρ, ref, T)
             if m == 1
                 scalar = scalar_reference(Erased{T}(x -> fT(x)[1]), Erased{Vector{T}}(x -> vec(JT(x))), xT, rule;
                                           c, ρ, max_iter)

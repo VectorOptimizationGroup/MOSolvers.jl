@@ -14,6 +14,8 @@ const REF_WOLFE = Wolfe(condition=:strong, c_1=1e-4, c_2=0.1, minstep=1e-15, max
 ref_eta(::Type{T}, eta) where {T} = eta === nothing ? T(0.99) * (1 - T(REF_WOLFE.c_2)) / (1 + T(REF_WOLFE.c_2)) : T(eta)
 
 steepest(J) = -(J' * MOSolvers.steepest_descent_weights(J)[1])
+# Bound of the rounding in f(x, v + βd) ≤ f(x, v) + βf(x, d), β ≥ 0, all products computed.
+rounding(J, v, β, d) = (length(d) + 8) * eps(eltype(d)) * maximum(abs.(J) * (abs.(v) + β * abs.(d)))
 
 # First trial step: min(1/‖v₀‖, maxstep) at k = 0, then αₖ₋₁Θₖ₋₁/Θₖ truncated to
 # [1e-2, min(1e2, maxstep)], the upper bound prevailing.
@@ -24,6 +26,8 @@ function ref_alpha0(::Type{T}, k, nv, alpha_prev, theta_prev, theta) where {T}
 end
 
 # Multiobjective reference. `jac(x)` is evaluated once per accepted point, `vd!` once per trial.
+# Per iteration, `conjugate` tells whether the direction is conjugate or v(xₖ), and `warned` whether
+# the search ended with a warning.
 function cg_dy_reference(f, Jf, x0::AbstractVector{T}; eta=nothing, opt_tol=5sqrt(eps(T)), max_iter=5000) where {T}
     η = ref_eta(T, eta)
     x, F = copy(x0), f(x0)
@@ -31,8 +35,8 @@ function cg_dy_reference(f, Jf, x0::AbstractVector{T}; eta=nothing, opt_tol=5sqr
     J = Jf(x)
     vd!(Fy, Dy, y, d) = (nf += 1; nJ += 1; Fy .= f(y); Dy .= Jf(y) * d; nothing)
     ls = configure_linesearch(REF_WOLFE, (Fy, y) -> error("unused"), copy(x0), copy(F); value_derivative! = vd!)
-    xs, alphas = [copy(x)], T[]
-    out(status) = (; x, iter=length(alphas), nf, nJ, status, nres, xs, alphas)
+    xs, alphas, conjugate, warned = [copy(x)], T[], Bool[], Bool[]
+    out(status) = (; x, iter=length(alphas), nf, nJ, status, nres, xs, alphas, conjugate, warned)
     nres, restart = 0, true
     dprev, theta_prev, alpha_prev = similar(x0), zero(T), zero(T)
     v = steepest(J)
@@ -68,7 +72,7 @@ function cg_dy_reference(f, Jf, x0::AbstractVector{T}; eta=nothing, opt_tol=5sqr
         restart = r.status === :warning
         dprev, theta_prev, alpha_prev = d, theta, r.alpha
         x, F = copy(r.x_trial), copy(r.F_trial)
-        push!(xs, copy(x)); push!(alphas, r.alpha)
+        push!(xs, copy(x)); push!(alphas, r.alpha); push!(conjugate, !isv); push!(warned, restart)
         J = Jf(x); nJ += 1
         v = steepest(J)
     end
@@ -196,9 +200,17 @@ mo_problems = (
 end
 
 # Properties on a seeded net of problems. The direction of each iteration is rebuilt from the
-# iterates of the solver: dₖ is v(xₖ) (restart) or v(xₖ) + βdₖ₋₁, whichever is parallel to
-# xₖ₊₁ - xₖ. Then f(xₖ, dₖ) < 0 and, by Lemma 5.5 of Lucambio Pérez and Prudente (2018) for the
-# Dai–Yuan β with η ≤ 1, f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ)) with c = 1/(1 + σ) (trivial on a restart).
+# iterates of the solver: dₖ is v(xₖ) (restart) or v(xₖ) + βdₖ₋₁, according to the kind of the
+# direction in the reference, whose iterates are those of the solver. The step does not tell them
+# apart when their angle is below the rounding of xₖ₊₁ - xₖ: with a small βdₖ₋₁, or with a step of
+# the size of the rounding of xₖ. Then dₖ is parallel to xₖ₊₁ - xₖ, f(xₖ, dₖ) < 0 and, by
+# Lemma 5.5 of Lucambio Pérez and Prudente (2018) for the Dai–Yuan β with η ≤ 1,
+# f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ)) with c = 1/(1 + σ), up to the bound `rounding` (trivial on a restart).
+#
+# A step of the size of the rounding of xₖ (‖xₖ₊₁ - xₖ‖ below eps·‖xₖ‖/√tol) has no direction to
+# compare. The Armijo condition holds in floating point with an equality when c_1·α·f(xₖ, dₖ) is
+# below the rounding of fᵢ(xₖ), so the decrease of the objectives is tested with ≤; the steps of
+# the searches that end with a warning, which have not verified it, are left out.
 function random_problem(rng, n, m, convex)
     As = [(Q = randn(rng, n, n); Q' * Q / n + I / 10) for _ in 1:m]
     as = [randn(rng, n) for _ in 1:m]
@@ -209,36 +221,34 @@ function random_problem(rng, n, m, convex)
     return f, Jf
 end
 
-function check_properties(f, Jf, r, eta, ::Type{T}) where {T}
+function check_properties(f, Jf, r, eta, ref, ::Type{T}) where {T}
     σ = T(REF_WOLFE.c_2)
     η = ref_eta(T, eta)
     c = 1 / (1 + σ)
     tol = T === Float64 ? 1e-8 : 1e-3
     xs = r.x_trace
     ok_dir = ok_descent = ok_lemma = ok_decrease = ok_step = true
-    restarts = 0
     dprev, theta_prev = nothing, zero(T)
-    for k in 1:length(xs)-1
+    # The limit is only met by a run that differs from the reference
+    for k in 1:min(length(xs) - 1, ref.iter)
         x, s = xs[k], xs[k+1] - xs[k]
         J = Jf(x)
         v = steepest(J)
-        cands = [v]
-        if dprev !== nothing
+        d, slack = v, zero(T)
+        if ref.conjugate[k]
             den = maximum(J * dprev) - theta_prev
             β = η * (-maximum(J * v)) / den
-            den > 0 && isfinite(β) && β >= 0 && push!(cands, v + β * dprev)
+            ok_dir &= den > 0 && isfinite(β) && β >= 0
+            d, slack = v + β * dprev, rounding(J, v, β, dprev)
         end
-        cosines = [dot(s, d) / (norm(s) * norm(d)) for d in cands]
-        j = argmax(cosines)
-        d = cands[j]
-        ok_dir &= cosines[j] > 1 - tol
-        ok_step &= dot(s, d) > 0
-        # A restart is visible only when the conjugate candidate is not parallel to v.
-        k > 1 && j == 1 && length(cands) == 2 && cosines[2] < 1 - tol && (restarts += 1)
+        if norm(s) >= eps(T) * norm(x) / sqrt(tol)
+            ok_dir &= dot(s, d) / (norm(s) * norm(d)) > 1 - tol
+            ok_step &= dot(s, d) > 0
+        end
         theta, fv = maximum(J * d), maximum(J * v)
         ok_descent &= theta < 0
-        ok_lemma &= theta <= c * fv + tol * abs(fv)
-        ok_decrease &= all(f(xs[k+1]) .< f(x))
+        ok_lemma &= theta <= c * fv + slack
+        ok_decrease &= ref.warned[k] || all(f(xs[k+1]) .<= f(x))
         dprev, theta_prev = d, theta
     end
     @test ok_dir
@@ -246,7 +256,7 @@ function check_properties(f, Jf, r, eta, ::Type{T}) where {T}
     @test ok_descent
     @test ok_lemma
     @test ok_decrease
-    @test restarts <= r.n_restarts <= r.iter
+    @test r.n_restarts <= r.iter
     if converged(r)
         @test r.abs_theta < 5sqrt(eps(T))
         v = steepest(Jf(r.x))
@@ -271,13 +281,17 @@ const CG_STATUSES = (:optimality_tolerance, :max_iter, :max_time, :callback, :ev
             r = ConjugateGradient(f, Jf, x0, opts)
             @test r.status in CG_STATUSES
             eta === nothing && @test converged(r)
-            check_properties(f, Jf, r, eta, Float64)
+            ref = cg_dy_reference(f, Jf, x0; eta, max_iter)
+            @test r.x_trace == ref.xs && r.n_restarts == ref.nres
+            check_properties(f, Jf, r, eta, ref, Float64)
             # Float32: properties and termination without an exception.
             f32(x) = Float32.(f(Float64.(x)))
             Jf32(x) = Float32.(Jf(Float64.(x)))
             r32 = ConjugateGradient(f32, Jf32, Float32.(x0), opts)
             @test eltype(r32.x) === Float32 && r32.status in CG_STATUSES
-            check_properties(f32, Jf32, r32, eta, Float32)
+            ref32 = cg_dy_reference(f32, Jf32, Float32.(x0); eta, max_iter)
+            @test r32.x_trace == ref32.xs && r32.n_restarts == ref32.nres
+            check_properties(f32, Jf32, r32, eta, ref32, Float32)
         end
     end
 end
