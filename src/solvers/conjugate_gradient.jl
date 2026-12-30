@@ -80,6 +80,11 @@ const CONJUGATE_GRADIENT_SEARCH_BETAS = (:PRPplus, :HSplus, :FR)
 const CONJUGATE_GRADIENT_SEARCH_CONDITIONS = (:standard, :strong)
 const CONJUGATE_GRADIENT_FIRST_STEPS = (:at_least_one, :inverse_norm)
 
+# Whether the first line search of each iteration asks for the strong Wolfe conditions: the default
+# of the rules that take `search_condition`, and never with the other rules.
+_strong_first_search(options) =
+    options.beta in CONJUGATE_GRADIENT_SEARCH_BETAS && options.search_condition !== :standard
+
 """
     ConjugateGradient_options(; kw...)
 
@@ -112,9 +117,9 @@ Create a public `ConjugateGradientOptions` configuration object.
   `beta = :mDY`; `nothing` means `τ = 1.02`. `τ = 1` gives the Dai–Yuan parameter without the factor.
 - `sufficient_descent::Union{Nothing,Real} = nothing`: Constant `c ∈ (0, 1]` of the sufficient
   descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`, `:HSplus`,
-  `:FR`, `:HZ` and `:HZplus`; `nothing` means `c = 0.4`, or `c = 0.1` with
-  `search_condition = :strong`. With `c = 1`, a direction that fails the test is replaced by
-  `v(xₖ)` without repeating the line search.
+  `:FR`, `:HZ` and `:HZplus`; `nothing` means `c = 0.1` with `:PRPplus`, `:HSplus` and `:FR`, or
+  `c = 0.4` with `search_condition = :standard`, and `c = 0.4` with `:HZ` and `:HZplus`. With
+  `c = 1`, a direction that fails the test is replaced by `v(xₖ)` without repeating the line search.
 - `sufficient_descent_factor::Union{Nothing,Real} = nothing`: Factor `ρ ∈ (0, 1]` that relaxes the
   sufficient descent test to `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, accepted with the same rules as
   `sufficient_descent`; `nothing` means `ρ = 1`, the test as stated above. The upper tolerance of a
@@ -126,10 +131,10 @@ Create a public `ConjugateGradientOptions` configuration object.
   `η̄ = 0.01`.
 - `search_condition::Union{Nothing,Symbol} = nothing`: Curvature condition of the first line search
   of each iteration, accepted only with `beta = :PRPplus`, `:HSplus` and `:FR`. With `σ` the `c_2` of
-  the line search, `:standard` gives `f(xₖ₊₁, dₖ) ≥ σ·f(xₖ, dₖ)`, the standard Wolfe conditions, and
-  `:strong` gives `|f(xₖ₊₁, dₖ)| ≤ σ·|f(xₖ, dₖ)|`, the strong Wolfe conditions of the experiments of
-  Lucambio Pérez and Prudente (2018); it also changes the default of `sufficient_descent`.
-  `nothing` means `:standard`.
+  the line search, `:strong` gives `|f(xₖ₊₁, dₖ)| ≤ σ·|f(xₖ, dₖ)|`, the strong Wolfe conditions of the
+  experiments of Lucambio Pérez and Prudente (2018), and `:standard` gives
+  `f(xₖ₊₁, dₖ) ≥ σ·f(xₖ, dₖ)`, the standard Wolfe conditions of the scheme of Gonçalves and Prudente
+  (2020). The option also sets the default of `sufficient_descent`. `nothing` means `:strong`.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
@@ -348,14 +353,15 @@ const _TestedRule{T} = Union{_PRPRule{T},_HSRule{T},_FRRule{T},_HZRule{T},_HZplu
 β rule of the run, by `params.beta`. `:DY`: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with
 `σ = T(linesearch.c_2)` when `beta_factor` is `nothing`. `:CD`: `η = beta_factor`, or
 `0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. The other rules: `c = sufficient_descent`, or `0.4`
-(`0.1` with `search_condition = :strong`), and `factor = sufficient_descent_factor`, or `1`;
+(`0.1` when the first search asks for the strong Wolfe conditions, the default of `:PRPplus`,
+`:HSplus` and `:FR`), and `factor = sufficient_descent_factor`, or `1`;
 `:FR` also has `δ = beta_factor`, or `0.98`,
 `:HZ` and `:HZplus` have `μ = hz_mu`, or `1`, and `:HZ` has `η = hz_eta`, or `0.01`.
 """
 function _conjugate_gradient_rule(params::ConjugateGradientParams{T}, linesearch) where {T}
     if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
         c = params.sufficient_descent !== nothing ? params.sufficient_descent :
-            params.search_condition === :strong ? T(0.1) : T(0.4)
+            _strong_first_search(params) ? T(0.1) : T(0.4)
         factor = params.sufficient_descent_factor === nothing ? one(T) : params.sufficient_descent_factor
         params.beta === :FR &&
             return _FRRule{T}(params.beta_factor === nothing ? T(0.98) : params.beta_factor, c, factor)
@@ -731,8 +737,8 @@ function _conjugate_direction!(state::ConjugateGradientState, rule, first_iterat
 end
 
 # The line search of the iteration. `upper_tol` is the upper tolerance of a search repeated after
-# a failed sufficient descent test; the first search of an iteration has one only with
-# `search_condition = :strong`.
+# a failed sufficient descent test; the first search of an iteration has one only when it asks for
+# the strong Wolfe conditions (`_strong_first_search`).
 _cg_linesearch!(state::ConjugateGradientState, ls, alpha0; upper_tol=nothing) =
     MultiObjectiveLineSearches.perform_linesearch!(ls, state.x, state.d, state.Fx;
                                                    slopes=state.slopes, alpha0, upper_tol)
@@ -784,8 +790,9 @@ with `τ₁ = -f(xₖ, v(xₖ)) + f(xₖ₋₁, v(xₖ))`, `τ₃ = f(xₖ, v(x�
 
 These five rules use the Wolfe conditions with an upper tolerance and the scheme of Algorithm 1
 of Gonçalves and Prudente (2020). The step to `xₖ` first satisfies the
-standard Wolfe conditions. The direction `dₖ` is accepted when it passes the sufficient descent
-test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with `c = sufficient_descent` (`sufficient_descent_factor`
+standard Wolfe conditions with `:HZ` and `:HZplus`, and the strong ones with `:PRPplus`, `:HSplus`
+and `:FR` (see `search_condition` below). The direction `dₖ` is accepted when it passes the
+sufficient descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with `c = sufficient_descent` (`sufficient_descent_factor`
 relaxes the test to `ρc` in place of `c`). With `:HZ`, a negative `βₖ` whose direction fails the
 test is replaced by `βₖ = (1 - c)·f(xₖ, v(xₖ))/f(xₖ, -dₖ₋₁)` at the same point, and the new direction,
 which satisfies the test in exact arithmetic, is accepted. Otherwise the line search
@@ -799,11 +806,13 @@ the search is not repeated: the point is kept and `dₖ = v(xₖ)`. A point that
 the stopping test is not tested. `result.n_repeated_searches` counts the repeated searches,
 which do not count as iterations.
 
-With `beta = :PRPplus`, `:HSplus` and `:FR`, the option `search_condition = :strong` gives the line
-search of the experiments of Lucambio Pérez and Prudente (2018): the step to `xₖ` first satisfies the
-strong Wolfe conditions, `|f(xₖ, dₖ₋₁)| ≤ σ·|f(xₖ₋₁, dₖ₋₁)|` with `σ` the `c_2` of the line search, and
-the default of `c` is `0.1`. The rest of the scheme is the same. Since `ε ≤ f(xₖ, dₖ₋₁)/2`, the
-steps of the repeated searches also satisfy the strong Wolfe conditions.
+With `beta = :PRPplus`, `:HSplus` and `:FR`, the default is the line search of the experiments of
+Lucambio Pérez and Prudente (2018): the step to `xₖ` first satisfies the strong Wolfe conditions,
+`|f(xₖ, dₖ₋₁)| ≤ σ·|f(xₖ₋₁, dₖ₋₁)|` with `σ` the `c_2` of the line search, and the default of `c` is
+`0.1`. Since `ε ≤ f(xₖ, dₖ₋₁)/2`, the steps of the repeated searches also satisfy the strong Wolfe
+conditions. With the option `search_condition = :standard` the first step satisfies the standard
+Wolfe conditions and the default of `c` is `0.4`, as with `:HZ` and `:HZplus`. The rest of the scheme
+is the same.
 
 The direction restarts (`dₖ = v(xₖ)`) after a line-search warning and when β is not finite or
 has a denominator that is not positive. With `:DY`, `:CD` and `:mDY` it also restarts when β is
@@ -835,8 +844,9 @@ if that direction is not a descent direction either. `abs_theta` and the stoppin
   the element type of `x0`; `nothing` means [`CONJUGATE_GRADIENT_LINESEARCH`](@ref) with `:DY`,
   `:CD` and `:mDY`, and [`CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref) with the other rules.
   The first three rules require `condition = :strong` and the others
-  `condition = :tolerance`, also with `search_condition = :strong`, where the solver gives the
-  upper tolerance `-c_2·f(xₖ, dₖ)` to the first search. Its `minstep` must not exceed
+  `condition = :tolerance`. With `:PRPplus`, `:HSplus` and `:FR` the solver gives the upper
+  tolerance `-c_2·f(xₖ, dₖ)` to the first search, unless `search_condition = :standard`.
+  Its `minstep` must not exceed
   `initial_step_min`. Its `c_2` sets the default `beta_factor` of `:DY` and `:CD`. Each trial
   evaluates `F` and `JF` together, and the accepted step reuses the values and the Jacobian of its
   last trial. A warning (`status === :warning`) accepts the
@@ -996,7 +1006,7 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
 
         # With this upper tolerance the first search asks for the strong Wolfe conditions. That of a
         # repeated search is at most half of f(x, d) at the rejected step, hence smaller.
-        upper_tol = options.search_condition === :strong ? -T(linesearch.c_2) * theta_dir : nothing
+        upper_tol = _strong_first_search(options) ? -T(linesearch.c_2) * theta_dir : nothing
         ls_result = _cg_linesearch!(state, ls, alpha0; upper_tol)
         local warning, norm_progress
         # The step is accepted at once by the rules without the sufficient descent test. With the
