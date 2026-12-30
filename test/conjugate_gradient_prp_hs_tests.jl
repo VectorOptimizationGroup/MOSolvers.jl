@@ -18,8 +18,10 @@ three_p3 = (x -> [dot(Dp3, (x .- 1) .^ 2), dot(reverse(Dp3), x .^ 2), sum(abs2, 
 rosenbrock_p3 = (x -> [rosen_p3(x)], x -> reshape(grosen_p3(x), 1, :), [-1.2, 1.0])
 # Rosenbrock's function against a convex quadratic
 pair_p3 = (x -> [rosen_p3(x), sum(abs2, x .- 2)], x -> vcat(grosen_p3(x)', 2(x .- 2)'), [-1.2, 1.0])
-quiet_p3(; kw...) = ConjugateGradient_options(; verbose=0, kw...)
 tested_p3 = (:PRPplus, :HSplus)
+# These tests are those of the scheme with `search_condition = :standard`, an option of the two rules.
+condition_p3(beta) = beta in tested_p3 ? :standard : nothing
+quiet_p3(; beta, kw...) = ConjugateGradient_options(; verbose=0, beta, search_condition=condition_p3(beta), kw...)
 
 # Observation of a run: `SpyRule_p3` records every sufficient descent test, with the products
 # recomputed here, and `SpySearch_p3` every line search. `spy_run_p3` is `ConjugateGradient`
@@ -127,7 +129,8 @@ end
 end
 
 @testset "ConjugateGradient PRP+ and HS+: defaults of c, of its factor and of the line search" begin
-    params(T; kw...) = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(; kw...))
+    params(T; beta, kw...) = MOSolvers._convert_conjugate_gradient_options(
+        T, ConjugateGradient_options(; beta, search_condition=condition_p3(beta), kw...))
     rule(T, ls; kw...) = MOSolvers._conjugate_gradient_rule(params(T; kw...), ls)
     strong, tolerance = MOSolvers.CONJUGATE_GRADIENT_LINESEARCH, MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
     @test tolerance isa Wolfe && tolerance.condition === :tolerance && tolerance.inner_upper === :inner

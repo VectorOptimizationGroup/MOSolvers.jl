@@ -273,7 +273,7 @@ function solve(f, Jf, x0; δ=nothing, c=nothing, ρ=nothing, search=SEARCH, firs
     nJ = Ref(0)
     trials = Vector{typeof(x0)}()
     opts = ConjugateGradient_options(; verbose=0, store_level=:medium, max_iter, opt_tol, beta=:FR, first_step,
-                                     beta_factor=δ, sufficient_descent=c, sufficient_descent_factor=ρ)
+                                     search_condition=:standard, beta_factor=δ, sufficient_descent=c, sufficient_descent_factor=ρ)
     r = ConjugateGradient(x -> (push!(trials, copy(x)); f(x)), x -> (nJ[] += 1; Jf(x)), x0, opts; linesearch=search)
     return r, (; calls=(length(trials), nJ[]), trials)
 end
@@ -821,8 +821,11 @@ end
     f, Jf, x0 = typed(Float64, two, two_J, [2.0, -1.5, 0.7, -2.5])
     f32, J32, x32 = typed(Float32, two, two_J, [2.0, -1.5, 0.7, -2.5])
     attempt(; search=nothing, kw...) =
-        ConjugateGradient(f, Jf, x0, ConjugateGradient_options(; verbose=0, max_iter=3, beta=:FR, kw...); linesearch=search)
-    attempt32(; kw...) = ConjugateGradient(f32, J32, x32, ConjugateGradient_options(; verbose=0, max_iter=3, beta=:FR, kw...))
+        ConjugateGradient(f, Jf, x0, ConjugateGradient_options(; verbose=0, max_iter=3, beta=:FR,
+                                                               search_condition=:standard, kw...); linesearch=search)
+    attempt32(; kw...) =
+        ConjugateGradient(f32, J32, x32, ConjugateGradient_options(; verbose=0, max_iter=3, beta=:FR,
+                                                                   search_condition=:standard, kw...))
     for bad in (0, -0.1, 1.01, Inf, NaN)
         @test_throws ArgumentError attempt(; beta_factor=bad)
         @test_throws ArgumentError attempt(; sufficient_descent=bad)

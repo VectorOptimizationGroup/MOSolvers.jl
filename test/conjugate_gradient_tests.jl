@@ -177,7 +177,8 @@ end
     f(x) = [1e16 * x[1]^2 / 2 + x[2]^2 / 2]
     Jf(x) = [1e16 * x[1] x[2]]
     for beta in (:DY, :CD, :mDY, :PRPplus, :HSplus, :FR)
-        r = ConjugateGradient(f, Jf, [1.0, 1.0], quiet_cg(; beta, max_iter=50))
+        search_condition = beta in (:PRPplus, :HSplus, :FR) ? :standard : nothing
+        r = ConjugateGradient(f, Jf, [1.0, 1.0], quiet_cg(; beta, search_condition, max_iter=50))
         @test r.status === :max_iter
     end
 end

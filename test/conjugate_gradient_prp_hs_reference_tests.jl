@@ -263,7 +263,7 @@ function solve(f, Jf, x0, rule; c=nothing, ρ=nothing, search=SEARCH, first_step
                opt_tol=nothing, max_iter=5000)
     nf, nJ = Ref(0), Ref(0)
     opts = ConjugateGradient_options(; verbose=0, store_level=:medium, max_iter, opt_tol, beta=rule, first_step,
-                                     sufficient_descent=c, sufficient_descent_factor=ρ)
+                                     search_condition=:standard, sufficient_descent=c, sufficient_descent_factor=ρ)
     r = ConjugateGradient(x -> (nf[] += 1; f(x)), x -> (nJ[] += 1; Jf(x)), x0, opts; linesearch=search)
     return r, (nf[], nJ[])
 end
@@ -726,7 +726,7 @@ end
         @test_throws ArgumentError attempt(; beta=rule, search=strong)
         for kw in ((;), (sufficient_descent=1e-3,), (sufficient_descent=1,), (sufficient_descent_factor=1e-3,),
                    (sufficient_descent=0.9, sufficient_descent_factor=0.99), (search=SEARCH_03,))
-            @test attempt(; beta=rule, kw...).status in STATUSES
+            @test attempt(; beta=rule, search_condition=:standard, kw...).status in STATUSES
         end
     end
     for rule in (:DY, :CD, :mDY)

@@ -1,5 +1,5 @@
-# ConjugateGradient with `search_condition = :strong` and the β rules :PRPplus, :HSplus and :FR:
-# validation, defaults, a first step by hand, and an independent reference.
+# ConjugateGradient with `search_condition = :strong`, the default of the β rules :PRPplus, :HSplus
+# and :FR: validation, defaults, a first step by hand, and an independent reference.
 #
 # The reference is written from the method and the experiments of Lucambio Pérez and Prudente
 # (SIAM J. Optim. 28 (2018), §4, §5 and §6): dₖ = v(xₖ) + βₖdₖ₋₁, steps that satisfy the strong
@@ -220,7 +220,7 @@ end
     search = MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
     rule(; kw...) = MOSolvers._conjugate_gradient_rule(params(; kw...), search)
     header(; kw...) = MOSolvers._solver_header_pairs(params(; kw...))
-    @test (rule().c, rule(search_condition=:standard).c, rule(search_condition=:strong).c) === (T(0.4), T(0.4), T(0.1))
+    @test (rule(search_condition=:standard).c, rule(search_condition=:strong).c) === (T(0.4), T(0.1))
     @test rule(search_condition=:strong).factor === one(T)
     @test rule(search_condition=:strong, sufficient_descent=0.3).c === T(0.3)
     @test MOSolvers._conjugate_gradient_linesearch(nothing, params(search_condition=:strong)) === search
@@ -238,12 +238,58 @@ end
     F, J, x0 = typed(T, x -> [2x[1]^2], x -> reshape(4x, 1, 1), [0.6])
     for c_2 in (0.1, 0.3)
         go(condition) = solve(F, J, x0, beta; condition, limits=(; c_2), opt_tol=2)
-        for condition in (nothing, :standard)
+        r = go(:standard)
+        @test r.iter == 1 && r.n_f_evals == 2 && r.x[1] ≈ T(-0.4)
+        for condition in (nothing, :strong)
             r = go(condition)
-            @test r.iter == 1 && r.n_f_evals == 2 && r.x[1] ≈ T(-0.4)
+            @test r.iter == 1 && r.n_f_evals > 2 && abs(r.x[1]) <= T(c_2) * x0[1] * (1 + 8eps(T))
         end
-        r = go(:strong)
-        @test r.iter == 1 && r.n_f_evals > 2 && abs(r.x[1]) <= T(c_2) * x0[1] * (1 + 8eps(T))
+    end
+end
+
+# Without the option the three rules run as with `:strong` written out, and the constant c, the
+# search and the header are those of `:strong`. The scheme of `:standard` is compared with its own
+# references in the files of the rules.
+@testset "ConjugateGradient search_condition: the default is :strong ($T, $beta)" for T in (Float64, Float32), beta in RULES
+    params(; kw...) = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(; beta, kw...))
+    search = MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
+    rule(; kw...) = MOSolvers._conjugate_gradient_rule(params(; kw...), search)
+    header(; kw...) = MOSolvers._solver_header_pairs(params(; kw...))
+    @test params().search_condition === nothing
+    @test rule().c === T(0.1) && rule() === rule(search_condition=:strong)
+    @test rule(sufficient_descent=0.3).c === T(0.3) && rule(sufficient_descent_factor=0.99).c === T(0.1)
+    @test MOSolvers._conjugate_gradient_linesearch(nothing, params()) === search
+    @test ("Suff. Descent (c)" => "0.1") in header()
+    @test header(search_condition=:strong) == [header(); "Search Condition" => "strong"]
+    @test ("Search Condition" => "standard") in header(search_condition=:standard)
+    @test ("Suff. Descent (c)" => "3.00e-01") in header(sufficient_descent=0.3)
+    differ = 0
+    for (_, f, Jf, x0) in PROBLEMS
+        F, J, xT = typed(T, f, Jf, x0)
+        for kw in ((;), (; search=nothing), (; c=0.4), (; c=0.95, ρ=0.99), (; limits=(; c_2=0.3)),
+                   (; first_step=:at_least_one), (; limits=(; max_iters=2, max_inner_iters=1)))
+            default, strong, standard =
+                (solve(F, J, xT, beta; condition, max_iter=300, kw...) for condition in (nothing, :strong, :standard))
+            @test default.status === strong.status && default.message == strong.message
+            @test same_bits(default.x_trace, strong.x_trace) && same_bits(default.Fval_trace, strong.Fval_trace)
+            @test default.abs_theta_trace == strong.abs_theta_trace
+            @test (default.iter, default.n_f_evals, default.n_Jf_evals, default.n_restarts, default.n_repeated_searches,
+                   default.n_scaled_directions) ==
+                  (strong.iter, strong.n_f_evals, strong.n_Jf_evals, strong.n_restarts, strong.n_repeated_searches,
+                   strong.n_scaled_directions)
+            differ += !same_bits(default.x_trace, standard.x_trace)
+        end
+    end
+    @test differ > 0   # `:standard` gives other runs
+end
+
+# The rules that do not take the option keep their constant and their search.
+@testset "ConjugateGradient search_condition: the other β rules ($T)" for T in (Float64, Float32)
+    for beta in (:DY, :CD, :mDY, :HZ, :HZplus)
+        params = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(; beta))
+        search = MOSolvers._conjugate_gradient_linesearch(nothing, params)
+        @test search.condition === (beta in (:HZ, :HZplus) ? :tolerance : :strong)
+        beta in (:HZ, :HZplus) && @test MOSolvers._conjugate_gradient_rule(params, search).c === T(0.4)
     end
 end
 
@@ -257,13 +303,12 @@ end
             compare(r, reference(F, J, xT, rule; c, ρ, v_of, max_iter=1000); group=:fixed, rule, T)
             isone(something(c, 0)) && @test r.n_repeated_searches == 0
         end
-        # The default search, the constant c = 0.1 written out, and `:standard` written out
+        # The default search, the constant c = 0.1 written out, and the default condition
         base = solve(F, J, xT, rule; max_iter=1000)
-        for other in (solve(F, J, xT, rule; search=nothing, max_iter=1000), solve(F, J, xT, rule; c=0.1, max_iter=1000))
+        for other in (solve(F, J, xT, rule; search=nothing, max_iter=1000), solve(F, J, xT, rule; c=0.1, max_iter=1000),
+                      solve(F, J, xT, rule; condition=nothing, max_iter=1000))
             @test same_bits(base.x_trace, other.x_trace) && base.n_f_evals == other.n_f_evals
         end
-        standard, default = (solve(F, J, xT, rule; condition, max_iter=1000) for condition in (:standard, nothing))
-        @test same_bits(standard.x_trace, default.x_trace) && standard.n_f_evals == default.n_f_evals
         # Another c_2, another inner criterion of the search, and the other first step
         for (limits, first_step) in (((; c_2=0.3), :inverse_norm), ((; inner_upper=:outer), :inverse_norm),
                                      ((;), :at_least_one))

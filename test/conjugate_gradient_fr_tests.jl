@@ -31,7 +31,7 @@ end
 chain_p4 = (x -> [sum((x .- 1) .^ 4 .+ x .^ 2),
                   sum(i -> (x[i] * x[i+1] - 1)^2, 1:length(x)-1) + sum(abs2, x) / 10],
             chain_jacobian_p4, [2.0, -1.0, 1.5, 0.5, -0.5])
-quiet_p4(; kw...) = ConjugateGradient_options(; verbose=0, beta=:FR, kw...)
+quiet_p4(; kw...) = ConjugateGradient_options(; verbose=0, beta=:FR, search_condition=:standard, kw...)
 fr_rule_p4(::Type{T}; delta=0.98, c=0.4, factor=1) where {T} = MOSolvers._FRRule(T(delta), T(c), T(factor))
 
 # Observation of a run: `SpyRule_p4` records every sufficient descent test, with the products
@@ -132,7 +132,8 @@ end
 end
 
 @testset "ConjugateGradient FR: defaults of δ, of c, of its factor and of the line search" begin
-    params(T; kw...) = MOSolvers._convert_conjugate_gradient_options(T, ConjugateGradient_options(; beta=:FR, kw...))
+    params(T; kw...) = MOSolvers._convert_conjugate_gradient_options(
+        T, ConjugateGradient_options(; beta=:FR, search_condition=:standard, kw...))
     rule(T, ls; kw...) = MOSolvers._conjugate_gradient_rule(params(T; kw...), ls)
     strong, tolerance = MOSolvers.CONJUGATE_GRADIENT_LINESEARCH, MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH
     @test :FR in MOSolvers.CONJUGATE_GRADIENT_BETAS && :FR in MOSolvers.CONJUGATE_GRADIENT_TESTED_BETAS
