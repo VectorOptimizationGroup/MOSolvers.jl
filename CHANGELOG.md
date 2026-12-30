@@ -105,6 +105,12 @@
   replaced by `β = (1 - c)·f(xₖ, v(xₖ))/f(xₖ, -dₖ₋₁)`, without repeating the line search.
   `beta_factor` and `tau` must be `nothing` with these rules, `hz_eta` with `:HZplus`, and `hz_mu`
   and `hz_eta` with the others. Runs with the other rules are unchanged.
+- `ConjugateGradient_options(search_condition=:standard | :strong)`, with `:PRPplus`, `:HSplus` and
+  `:FR` only: curvature condition of the first line search of each iteration. `:strong` asks for
+  the strong Wolfe conditions, as in the experiments of Lucambio Pérez and Prudente (2018), and
+  changes the default of `sufficient_descent` to `0.1`, the constant of those experiments. The
+  sufficient descent test and the repeated line search are the same. `nothing` (default) means
+  `:standard`, and the runs without the option are unchanged.
 - Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus`, `:HSplus`, `:FR`, `:HZ` or
   `:HZplus`): line searches repeated after a failed sufficient descent test; 0 otherwise.
 - Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
