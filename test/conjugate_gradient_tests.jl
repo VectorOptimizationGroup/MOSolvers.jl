@@ -131,7 +131,7 @@ end
 @testset "ConjugateGradient: runs, contract and counters ($name)" for (name, (f, Jf, x0)) in
         ("JOS1" => jos1_cg, "three" => three_cg, "Rosenbrock" => rosenbrock_cg)
     for T in (Float64, Float32), beta_factor in (nothing, 1.0), stationarity_norm in (:euclidean, :max)
-        name == "three" && beta_factor == 1.0 && T === Float64 && continue  # slow by jamming; see G1 log
+        name == "three" && beta_factor == 1.0 && T === Float64 && continue  # slow by jamming
         nf, nJ = Ref(0), Ref(0)
         cf(x) = (nf[] += 1; f(x))
         cJ(x) = (nJ[] += 1; Jf(x))

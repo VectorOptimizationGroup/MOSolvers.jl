@@ -57,7 +57,7 @@ end
 
 @testset "Fold of h: exact where the linear program errs" begin
     # c₁ ≈ -5e-8 lies below the optimality tolerance of HiGHS, which keeps the wrong
-    # sign of that component: error -2δ|c₁| (INV-003-explicacao, §2).
+    # sign of that component: error -2δ|c₁|.
     A = [[0.8 0.3; 0.2 0.9]]
     c = [-4.786e-8, 0.1186]
     x = A[1]' * c

@@ -90,7 +90,7 @@ end
     end
 end
 
-@testset "PDFPM step tolerances: KNOW-008 counterexample" begin
+@testset "PDFPM step tolerances: f(x) = x²/2 from x0 = ε/3" begin
     # f(x) = x²/2, h = 0, B = 0, x0 = ε/3, α = 1/2. The model with B = 0 is
     # solved in closed form: p = x - f'(x)/σ, θ = -f'(x)²/(2σ). The closed form
     # ignores B, which the BFGS update leaves nonfinite after the first step

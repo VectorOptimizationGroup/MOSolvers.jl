@@ -14,7 +14,7 @@
 #   invariant), as a least-squares problem with the equality constraint Σλ_i = 1 eliminated by a
 #   Householder reflection, and a QR factorization with column pivoting of the rest, instead of
 #   the seminormal equations of Wolfe's Method D (Section 5); a prototype with those equations
-#   lost accuracy in degenerate cases (MOSolvers ResearchMemory, INV-008);
+#   lost accuracy in degenerate cases;
 # - a corral found affinely dependent in floating point (numerical rank of that QR) is reduced
 #   along a vector of its null space, as in the proof of Carathéodory's theorem: x is unchanged
 #   and one point leaves; theory excludes this case, rounding does not;

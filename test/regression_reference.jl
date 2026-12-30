@@ -1,4 +1,4 @@
-# Generated at MOSolvers.jl 73e6de0 by gen_reference.jl (Part A2 log); do not edit.
+# Generated at MOSolvers.jl 73e6de0 by gen_reference.jl; do not edit.
 const REGRESSION_REFERENCE = Dict(
     (:PDFPM, :quad, 0.0) => (status = :proximal_step_tolerance, iter = 2, n_f_evals = 3, n_Jf_evals = 2, n_sigma_doublings = 0, x = UInt64[0x3fd000000003aa40, 0x3fd000000003aa3e], Fval = UInt64[0x3fc000000007547e, 0x3ff1fffffffd4051]),
     (:ProxGrad, :quad, 0.0) => (status = :optimality_tolerance, iter = 1, n_f_evals = 4, n_Jf_evals = 2, n_sigma_doublings = 0, x = UInt64[0x3fd0000000010c08, 0x3fd000000000c90c], Fval = UInt64[0x3fc000000001d514, 0x3ff1ffffffff5018]),

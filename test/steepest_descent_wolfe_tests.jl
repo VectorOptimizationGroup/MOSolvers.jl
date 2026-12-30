@@ -76,7 +76,7 @@ end
 
 # Functions (b) and (h) of Lucambio Pérez and Prudente (2019), Section 5, at t = 0. In Float32 the
 # largest slope is at the scale of the precision of the type, and the search ends with
-# :rounding_errors at alpha = 0 (DEC-006 of MultiObjectiveLineSearches, L7).
+# :rounding_errors at alpha = 0.
 fb(t) = (t + 0.004f0)^5 - 2 * (t + 0.004f0)^4
 dfb(t) = 5 * (t + 0.004f0)^4 - 8 * (t + 0.004f0)^3
 fh(t) = iszero(t) ? zero(t) : -t + 1000 * t^3 * sin(1 / t)

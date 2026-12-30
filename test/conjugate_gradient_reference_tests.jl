@@ -4,8 +4,8 @@ using LinearAlgebra
 using Random
 using Test
 
-# Independent references of ConjugateGradient with the Dai–Yuan β (phase G2 of FEAT-002 in the
-# internal memory). They are written from the plan, not from the solver: the strong Wolfe search
+# Independent references of ConjugateGradient with the Dai–Yuan β. They are written
+# from the formulas of the method, not from the solver: the strong Wolfe search
 # is called directly, the Jacobian is evaluated again at every accepted point (no reuse), and the
 # products f(x, u) = maxᵢ(JF(x)u)ᵢ are computed explicitly (no `D_trial`).
 
