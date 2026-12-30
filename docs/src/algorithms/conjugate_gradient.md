@@ -451,7 +451,8 @@ descent direction available). See [Results and stopping](@ref).
 
 !!! note "Differences from the article"
     The implementation differs from the statement and from the experiments of
-    [LucambioPerez2018Nonlinear](@cite) in the points below.
+    [LucambioPerez2018Nonlinear](@cite) in the points below. The section
+    [Credits](@ref cg-credits) lists the ones that follow the authors' code.
 
     - **Truncation of the initial step.** After the first iteration, the
       first trial step is truncated to ``[10^{-2},10^{2}]`` (options
@@ -498,3 +499,30 @@ descent direction available). See [Results and stopping](@ref).
     - **Evaluation counts.** `n_f_evals` and `n_Jf_evals` count evaluations
       of the whole vector ``F`` and of the whole Jacobian. In the tables of
       the article, each objective and each gradient counts as one evaluation.
+
+## [Credits](@id cg-credits)
+
+**Conjugate gradient method.** Julia reimplementation of the method of
+L. R. Lucambio Pérez and L. F. Prudente, *Nonlinear conjugate gradient methods
+for vector optimization*, SIAM J. Optim. 28(3):2690–2720, 2018
+[LucambioPerez2018Nonlinear](@cite). The rules `:HZ` and `:HZplus` and the
+scheme that repeats the line search are those of M. L. N. Gonçalves and
+L. F. Prudente, *On the extension of the Hager–Zhang conjugate gradient method
+for vector optimization*, Comput. Optim. Appl. 76(3):889–916, 2020
+[Goncalves2020Extension](@cite).
+
+**Authors' code.** The points below follow the behavior of CGMOP, the code of
+these methods published by L. F. Prudente
+(<https://github.com/lfprudente/CGMOP>, GPL-3.0). No code was copied.
+
+- The truncation of the first trial step to ``[10^{-2},10^{2}]`` after the
+  first iteration (options `initial_step_min` and `initial_step_max`).
+- The return to ``v(x)`` after a line search that ended with a warning, whose
+  step is accepted.
+- The use of the scheme of the section
+  [Sufficient descent test](@ref cg-sufficient-descent) also with `:PRPplus`
+  and `:FR`.
+- The first trial step ``\max(1/\lVert d^0\rVert,\,1)`` of the option
+  `first_step = :at_least_one`, which is not the default.
+- The factor ``0.99`` in the sufficient descent test, obtained with
+  `sufficient_descent_factor = 0.99`. The default is ``1``.
