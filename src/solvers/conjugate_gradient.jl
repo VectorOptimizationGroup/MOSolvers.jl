@@ -27,13 +27,15 @@ Base.@kwdef struct ConjugateGradientOptions
     sufficient_descent_factor::Union{Nothing,Real} = nothing
     hz_mu::Union{Nothing,Real} = nothing
     hz_eta::Union{Nothing,Real} = nothing
+    search_condition::Union{Nothing,Symbol} = nothing
 
     function ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                       stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                      first_step, tau, sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta)
+                                      first_step, tau, sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta,
+                                      search_condition)
         options = new(Int(verbose), Int(max_iter), opt_tol, max_time, Int(print_interval), store_level,
                       stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max, first_step, tau,
-                      sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta)
+                      sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta, search_condition)
         return _validate_conjugate_gradient_options(options)
     end
 end
@@ -43,8 +45,8 @@ end
 
 Parameters of the conjugate gradient solver in the element type `T` of `x0`; see
 [`ConjugateGradient_options`](@ref) for the meaning of each field. `opt_tol` is resolved;
-`beta_factor`, `tau`, `sufficient_descent`, `sufficient_descent_factor`, `hz_mu` and `hz_eta` stay
-`nothing` when the default of the β rule applies.
+`beta_factor`, `tau`, `sufficient_descent`, `sufficient_descent_factor`, `hz_mu`, `hz_eta` and
+`search_condition` stay `nothing` when the default of the β rule applies.
 """
 struct ConjugateGradientParams{T<:AbstractFloat}
     verbose::Int
@@ -64,6 +66,7 @@ struct ConjugateGradientParams{T<:AbstractFloat}
     sufficient_descent_factor::Union{Nothing,T}
     hz_mu::Union{Nothing,T}
     hz_eta::Union{Nothing,T}
+    search_condition::Union{Nothing,Symbol}
 end
 
 # β rules of the conjugate gradient solver: Dai–Yuan, conjugate descent, modified Dai–Yuan,
@@ -72,6 +75,9 @@ end
 const CONJUGATE_GRADIENT_BETAS = (:DY, :CD, :mDY, :PRPplus, :HSplus, :FR, :HZ, :HZplus)
 # Rules with the sufficient descent test, which take the Wolfe search with an upper tolerance.
 const CONJUGATE_GRADIENT_TESTED_BETAS = (:PRPplus, :HSplus, :FR, :HZ, :HZplus)
+# Rules that take `search_condition`, with its values.
+const CONJUGATE_GRADIENT_SEARCH_BETAS = (:PRPplus, :HSplus, :FR)
+const CONJUGATE_GRADIENT_SEARCH_CONDITIONS = (:standard, :strong)
 const CONJUGATE_GRADIENT_FIRST_STEPS = (:at_least_one, :inverse_norm)
 
 """
@@ -106,8 +112,9 @@ Create a public `ConjugateGradientOptions` configuration object.
   `beta = :mDY`; `nothing` means `τ = 1.02`. `τ = 1` gives the Dai–Yuan parameter without the factor.
 - `sufficient_descent::Union{Nothing,Real} = nothing`: Constant `c ∈ (0, 1]` of the sufficient
   descent test `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, accepted only with `beta = :PRPplus`, `:HSplus`,
-  `:FR`, `:HZ` and `:HZplus`; `nothing` means `c = 0.4`. With `c = 1`, a direction that
-  fails the test is replaced by `v(xₖ)` without repeating the line search.
+  `:FR`, `:HZ` and `:HZplus`; `nothing` means `c = 0.4`, or `c = 0.1` with
+  `search_condition = :strong`. With `c = 1`, a direction that fails the test is replaced by
+  `v(xₖ)` without repeating the line search.
 - `sufficient_descent_factor::Union{Nothing,Real} = nothing`: Factor `ρ ∈ (0, 1]` that relaxes the
   sufficient descent test to `f(xₖ, dₖ) ≤ ρc·f(xₖ, v(xₖ))`, accepted with the same rules as
   `sufficient_descent`; `nothing` means `ρ = 1`, the test as stated above. The upper tolerance of a
@@ -117,6 +124,12 @@ Create a public `ConjugateGradientOptions` configuration object.
 - `hz_eta::Union{Nothing,Real} = nothing`: Constant `η̄ > 0` of the truncation
   `β = max(β^HZ, -1/(‖dₖ₋₁‖·min(η̄, ‖v(xₖ₋₁)‖)))`, accepted only with `beta = :HZ`; `nothing` means
   `η̄ = 0.01`.
+- `search_condition::Union{Nothing,Symbol} = nothing`: Curvature condition of the first line search
+  of each iteration, accepted only with `beta = :PRPplus`, `:HSplus` and `:FR`. With `σ` the `c_2` of
+  the line search, `:standard` gives `f(xₖ₊₁, dₖ) ≥ σ·f(xₖ, dₖ)`, the standard Wolfe conditions, and
+  `:strong` gives `|f(xₖ₊₁, dₖ)| ≤ σ·|f(xₖ, dₖ)|`, the strong Wolfe conditions of the experiments of
+  Lucambio Pérez and Prudente (2018); it also changes the default of `sufficient_descent`.
+  `nothing` means `:standard`.
 - `initial_step_min::Real = 1e-2`, `initial_step_max::Real = 1e2`: Truncation of the initial
   step of the line search after the first iteration, with `0 < initial_step_min < initial_step_max`;
   `initial_step_min` must not be below the `minstep` of the line search.
@@ -132,10 +145,11 @@ function ConjugateGradient_options(; verbose=1, max_iter=10000, opt_tol=nothing,
                                    store_level=:none, stationarity_norm=:euclidean, beta=:DY, beta_factor=nothing,
                                    initial_step_min=1e-2, initial_step_max=1e2, first_step=:inverse_norm,
                                    tau=nothing, sufficient_descent=nothing, sufficient_descent_factor=nothing,
-                                   hz_mu=nothing, hz_eta=nothing)
+                                   hz_mu=nothing, hz_eta=nothing, search_condition=nothing)
     return ConjugateGradientOptions(verbose, max_iter, opt_tol, max_time, print_interval, store_level,
                                     stationarity_norm, beta, beta_factor, initial_step_min, initial_step_max,
-                                    first_step, tau, sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta)
+                                    first_step, tau, sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta,
+                                    search_condition)
 end
 
 function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
@@ -160,14 +174,19 @@ function _validate_conjugate_gradient_options(options::ConjugateGradientOptions)
         (options.beta === :mDY || options.tau === nothing) &&
         (tested || options.sufficient_descent === nothing && options.sufficient_descent_factor === nothing) &&
         (options.beta in (:HZ, :HZplus) || options.hz_mu === nothing) &&
-        (options.beta === :HZ || options.hz_eta === nothing) ||
+        (options.beta === :HZ || options.hz_eta === nothing) &&
+        (options.beta in CONJUGATE_GRADIENT_SEARCH_BETAS || options.search_condition === nothing) ||
         throw(ArgumentError("`beta = :DY` and `beta = :CD` take only `beta_factor`, `beta = :mDY` takes " *
                             "only `tau`, `beta = :PRPplus` and `beta = :HSplus` take only " *
-                            "`sufficient_descent` and `sufficient_descent_factor`, `beta = :FR` " *
-                            "takes only `beta_factor`, `sufficient_descent` and `sufficient_descent_factor`, " *
+                            "`sufficient_descent`, `sufficient_descent_factor` and `search_condition`, " *
+                            "`beta = :FR` takes only `beta_factor`, `sufficient_descent`, " *
+                            "`sufficient_descent_factor` and `search_condition`, " *
                             "`beta = :HZ` takes only `hz_mu`, `hz_eta`, `sufficient_descent` and " *
                             "`sufficient_descent_factor`, and `beta = :HZplus` takes only `hz_mu`, " *
                             "`sufficient_descent` and `sufficient_descent_factor`."))
+    options.search_condition === nothing || options.search_condition in CONJUGATE_GRADIENT_SEARCH_CONDITIONS ||
+        throw(ArgumentError("`search_condition` must be `nothing` or one of $(CONJUGATE_GRADIENT_SEARCH_CONDITIONS); " *
+                            "got $(repr(options.search_condition))."))
     _check_cg_opt_tol(options.opt_tol)
     _check_initial_step_bounds(options.initial_step_min, options.initial_step_max)
     options.first_step in CONJUGATE_GRADIENT_FIRST_STEPS ||
@@ -237,7 +256,8 @@ function _convert_conjugate_gradient_options(::Type{T}, options::ConjugateGradie
     return ConjugateGradientParams{T}(options.verbose, options.max_iter, opt_tol, Float64(options.max_time),
                                       options.print_interval, options.store_level, options.stationarity_norm,
                                       options.beta, beta_factor, step_min, step_max, options.first_step, tau,
-                                      sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta)
+                                      sufficient_descent, sufficient_descent_factor, hz_mu, hz_eta,
+                                      options.search_condition)
 end
 
 """
@@ -327,13 +347,15 @@ const _TestedRule{T} = Union{_PRPRule{T},_HSRule{T},_FRRule{T},_HZRule{T},_HZplu
 
 β rule of the run, by `params.beta`. `:DY`: `η = beta_factor`, or `0.99(1 - σ)/(1 + σ)` with
 `σ = T(linesearch.c_2)` when `beta_factor` is `nothing`. `:CD`: `η = beta_factor`, or
-`0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. The other rules: `c = sufficient_descent`, or `0.4`,
-and `factor = sufficient_descent_factor`, or `1`; `:FR` also has `δ = beta_factor`, or `0.98`,
+`0.99(1 - σ)`. `:mDY`: `τ = tau`, or `1.02`. The other rules: `c = sufficient_descent`, or `0.4`
+(`0.1` with `search_condition = :strong`), and `factor = sufficient_descent_factor`, or `1`;
+`:FR` also has `δ = beta_factor`, or `0.98`,
 `:HZ` and `:HZplus` have `μ = hz_mu`, or `1`, and `:HZ` has `η = hz_eta`, or `0.01`.
 """
 function _conjugate_gradient_rule(params::ConjugateGradientParams{T}, linesearch) where {T}
     if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
-        c = params.sufficient_descent === nothing ? T(0.4) : params.sufficient_descent
+        c = params.sufficient_descent !== nothing ? params.sufficient_descent :
+            params.search_condition === :strong ? T(0.1) : T(0.4)
         factor = params.sufficient_descent_factor === nothing ? one(T) : params.sufficient_descent_factor
         params.beta === :FR &&
             return _FRRule{T}(params.beta_factor === nothing ? T(0.98) : params.beta_factor, c, factor)
@@ -709,7 +731,8 @@ function _conjugate_direction!(state::ConjugateGradientState, rule, first_iterat
 end
 
 # The line search of the iteration. `upper_tol` is the upper tolerance of a search repeated after
-# a failed sufficient descent test; the first search of an iteration has none.
+# a failed sufficient descent test; the first search of an iteration has one only with
+# `search_condition = :strong`.
 _cg_linesearch!(state::ConjugateGradientState, ls, alpha0; upper_tol=nothing) =
     MultiObjectiveLineSearches.perform_linesearch!(ls, state.x, state.d, state.Fx;
                                                    slopes=state.slopes, alpha0, upper_tol)
@@ -776,6 +799,12 @@ the search is not repeated: the point is kept and `dₖ = v(xₖ)`. A point that
 the stopping test is not tested. `result.n_repeated_searches` counts the repeated searches,
 which do not count as iterations.
 
+With `beta = :PRPplus`, `:HSplus` and `:FR`, the option `search_condition = :strong` gives the line
+search of the experiments of Lucambio Pérez and Prudente (2018): the step to `xₖ` first satisfies the
+strong Wolfe conditions, `|f(xₖ, dₖ₋₁)| ≤ σ·|f(xₖ₋₁, dₖ₋₁)|` with `σ` the `c_2` of the line search, and
+the default of `c` is `0.1`. The rest of the scheme is the same. Since `ε ≤ f(xₖ, dₖ₋₁)/2`, the
+steps of the repeated searches also satisfy the strong Wolfe conditions.
+
 The direction restarts (`dₖ = v(xₖ)`) after a line-search warning and when β is not finite or
 has a denominator that is not positive. With `:DY`, `:CD` and `:mDY` it also restarts when β is
 negative or the conjugate direction is not a descent direction (`f(xₖ, dₖ) ≥ 0` or nonfinite
@@ -806,9 +835,11 @@ if that direction is not a descent direction either. `abs_theta` and the stoppin
   the element type of `x0`; `nothing` means [`CONJUGATE_GRADIENT_LINESEARCH`](@ref) with `:DY`,
   `:CD` and `:mDY`, and [`CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref) with the other rules.
   The first three rules require `condition = :strong` and the others
-  `condition = :tolerance`. Its `minstep` must not exceed `initial_step_min`. Its `c_2` sets the default
-  `beta_factor` of `:DY` and `:CD`. Each trial evaluates `F` and `JF` together, and the accepted step reuses the
-  values and the Jacobian of its last trial. A warning (`status === :warning`) accepts the
+  `condition = :tolerance`, also with `search_condition = :strong`, where the solver gives the
+  upper tolerance `-c_2·f(xₖ, dₖ)` to the first search. Its `minstep` must not exceed
+  `initial_step_min`. Its `c_2` sets the default `beta_factor` of `:DY` and `:CD`. Each trial
+  evaluates `F` and `JF` together, and the accepted step reuses the values and the Jacobian of its
+  last trial. A warning (`status === :warning`) accepts the
   step, with a `@warn` when `verbose > 0`, and restarts the next direction, except when the
   trial point equals `x` (including `alpha == 0`): the run then stops with
   `:line_search_failure`, with the message of a trial point indistinguishable from `x`.
@@ -963,7 +994,10 @@ function _ConjugateGradient_optimize!(result::OptimResult, f!::Function, Jf!::Fu
                 options.initial_step_max, maxstep)
         end
 
-        ls_result = _cg_linesearch!(state, ls, alpha0)
+        # With this upper tolerance the first search asks for the strong Wolfe conditions. That of a
+        # repeated search is at most half of f(x, d) at the rejected step, hence smaller.
+        upper_tol = options.search_condition === :strong ? -T(linesearch.c_2) * theta_dir : nothing
+        ls_result = _cg_linesearch!(state, ls, alpha0; upper_tol)
         local warning, norm_progress
         # The step is accepted at once by the rules without the sufficient descent test. With the
         # test, the direction of the next iteration is computed at the new point; while it fails

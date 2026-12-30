@@ -138,7 +138,9 @@ function check_conjugate_gradient_linesearch(linesearch::Wolfe, params)
     if params.beta in CONJUGATE_GRADIENT_TESTED_BETAS
         linesearch.condition === :tolerance ||
             throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the Wolfe conditions " *
-                                "with an upper tolerance: use `Wolfe(condition = :tolerance)`."))
+                                "with an upper tolerance: use `Wolfe(condition = :tolerance)`. With `beta` in " *
+                                "$(CONJUGATE_GRADIENT_SEARCH_BETAS), the option `search_condition = :strong` " *
+                                "then gives the strong Wolfe conditions."))
     else
         linesearch.condition === :strong ||
             throw(ArgumentError("ConjugateGradient with `beta = :$(params.beta)` requires the strong Wolfe conditions: " *

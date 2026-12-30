@@ -206,8 +206,8 @@ end
 function _solver_header_pairs(options::ConjugateGradientParams)
     parameter = if options.beta in CONJUGATE_GRADIENT_TESTED_BETAS
         # Short label: the two-column header box abbreviates a longer item.
-        "Suff. Descent (c)" => (options.sufficient_descent === nothing ? "0.4" :
-                                @sprintf("%.2e", options.sufficient_descent))
+        "Suff. Descent (c)" => (options.sufficient_descent !== nothing ? @sprintf("%.2e", options.sufficient_descent) :
+                                options.search_condition === :strong ? "0.1" : "0.4")
     elseif options.beta === :mDY
         "Beta Parameter (τ)" => (options.tau === nothing ? "1.02" : @sprintf("%.2e", options.tau))
     elseif options.beta_factor !== nothing
@@ -232,6 +232,8 @@ function _solver_header_pairs(options::ConjugateGradientParams)
         push!(pairs, "Truncation (η)" => (options.hz_eta === nothing ? "0.01" : @sprintf("%.2e", options.hz_eta)))
     options.sufficient_descent_factor === nothing ||
         push!(pairs, "Descent Factor" => @sprintf("%.2e", options.sufficient_descent_factor))
+    options.search_condition === nothing ||
+        push!(pairs, "Search Condition" => string(options.search_condition))
     return pairs
 end
 
