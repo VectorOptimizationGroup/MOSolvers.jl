@@ -184,9 +184,10 @@ the line search with a smaller tolerance. The point ``x^k`` and the direction
 
 Round ``\ell`` computes a step ``\alpha_{k-1,\ell}`` that satisfies the
 Wolfe conditions with the upper tolerance ``\varepsilon_\ell`` of the
-section [Wolfe line search](@ref), with ``\varepsilon_0=+\infty``. It then
-computes the point ``x^{k,\ell}=x^{k-1}+\alpha_{k-1,\ell}\,d^{k-1}``, the
-parameter ``\beta_{k,\ell}`` at this point and the direction
+section [Wolfe line search](@ref). The first tolerance, ``\varepsilon_0``, is
+given below for each rule. The round then computes the point
+``x^{k,\ell}=x^{k-1}+\alpha_{k-1,\ell}\,d^{k-1}``, the parameter
+``\beta_{k,\ell}`` at this point and the direction
 ``d^{k,\ell}=v(x^{k,\ell})+\beta_{k,\ell}\,d^{k-1}``. If
 
 ```math
@@ -221,8 +222,10 @@ the experiments of [Goncalves2020Extension](@cite). It is at most half of the
 directional derivative at the rejected step, so the tolerance is at least
 halved at each round.
 
-The constant ``c\in(0,1]`` is the option `sufficient_descent`. Its default,
-``c=0.4``, is the value of the experiments of that article.
+The constant ``c\in(0,1]`` is the option `sufficient_descent`. Its default is
+``c=0.1`` with `:PRPplus`, `:HSplus` and `:FR`, the value of the experiments
+of [LucambioPerez2018Nonlinear](@cite), and ``c=0.4`` with `:HZ` and
+`:HZplus`, the value of the experiments of [Goncalves2020Extension](@cite).
 
 The option `sufficient_descent_factor` relaxes the test. With the factor
 ``\rho\in(0,1]``, the direction is accepted when
@@ -241,14 +244,15 @@ case ``x^k=x^{k,\ell}`` and ``d^k=v(x^k)``. With ``c=1`` the first term of the
 minimum is zero, so a direction that fails the test is always replaced by
 ``v(x^k)``.
 
-With one objective, ``c\le 1-1/(4\mu)`` and `beta = :HZ`, every direction
-passes the test, and the method is the one of Hager and Zhang with the
-standard Wolfe conditions [Goncalves2020Extension](@cite).
+With `beta = :HZ` and `beta = :HZplus`, ``\varepsilon_0=+\infty``, and the
+step of the first round satisfies the standard Wolfe conditions. With one
+objective, ``c\le 1-1/(4\mu)`` and `beta = :HZ`, every direction passes the
+test, and the method is the one of Hager and Zhang with the standard Wolfe
+conditions [Goncalves2020Extension](@cite).
 
 With `beta = :PRPplus`, `:HSplus` and `:FR`, the option `search_condition`
 chooses the tolerance of the first round. The default, `nothing`, means
-`:standard`, which is ``\varepsilon_0=+\infty``. With
-`search_condition = :strong`,
+`:strong`, which is
 
 ```math
 \varepsilon_0=-\sigma\,f(x^{k-1},d^{k-1}),
@@ -262,14 +266,18 @@ condition of the first round is then
 ```
 
 and the step satisfies the strong Wolfe conditions, the ones used with these
-three rules in the experiments of [LucambioPerez2018Nonlinear](@cite). In
-this case the default of `sufficient_descent` is ``c=0.1``, the constant of
-those experiments. The other rounds do not change. Since
-``\varepsilon_{\ell+1}\le f(x^{k,\ell},d^{k-1})/2``, their tolerances are
-smaller than ``\varepsilon_0``, and their steps also satisfy the strong Wolfe
-conditions. The article obtains the sufficient descent condition by reducing
-``f(x^k,d^{k-1})`` in the line search. It does not state a rule for this
-reduction, and the solver uses the tolerances ``\varepsilon_{\ell+1}`` above.
+three rules in the experiments of [LucambioPerez2018Nonlinear](@cite). Since
+``\varepsilon_{\ell+1}\le f(x^{k,\ell},d^{k-1})/2``, the tolerances of the
+other rounds are smaller than ``\varepsilon_0``, and their steps also satisfy
+the strong Wolfe conditions. The article obtains the sufficient descent
+condition by reducing ``f(x^k,d^{k-1})`` in the line search. It does not state
+a rule for this reduction, and the solver uses the tolerances
+``\varepsilon_{\ell+1}`` above.
+
+With `search_condition = :standard`, ``\varepsilon_0=+\infty`` and the default
+of `sufficient_descent` is ``c=0.4``, as with `:HZ` and `:HZplus`. The step of
+the first round then satisfies the standard Wolfe conditions, as in the scheme
+of [Goncalves2020Extension](@cite). The other rounds are the same.
 
 A point ``x^{k,\ell}`` that satisfies the stopping criterion ends the run
 without the test. A point returned with a warning of the line search is
@@ -308,15 +316,16 @@ c_2\,f(x^k,d^k)\le f(x^k+\alpha d^k,d^k)\le\varepsilon ,
 
 where ``\varepsilon\ge 0`` is given at each line search. With
 ``\varepsilon=+\infty`` these are the standard Wolfe conditions, and with
-``\varepsilon=-c_2\,f(x^k,d^k)`` the strong ones, which the first line search
-uses with `search_condition = :strong`. The default line search of these five
-rules,
+``\varepsilon=-c_2\,f(x^k,d^k)`` the strong ones. The first line search of each
+iteration uses the strong conditions with `:PRPplus`, `:HSplus` and `:FR`, and
+the standard ones with `:HZ` and `:HZplus` and with
+`search_condition = :standard`. The default line search of these five rules,
 [`MOSolvers.CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH`](@ref), is `Wolfe` with
 `condition = :tolerance` and the same constants.
 
 The `linesearch` keyword accepts another `Wolfe`. Its `condition` must be
 `:strong` with `:DY`, `:CD` and `:mDY`, and `:tolerance` with the other five
-rules, also with `search_condition = :strong`. The default, `nothing`, selects
+rules, for both values of `search_condition`. The default, `nothing`, selects
 the default line search of the rule. The `minstep` of the line search cannot be larger than
 `initial_step_min` nor than ``1``. `BackTracking`,
 `Wolfe(condition = :standard)` and a condition that the rule does not accept
@@ -405,11 +414,11 @@ by a linear program. The direction is the same in both cases.
 | `beta` | `:DY` | Rule of the parameter ``\beta``: `:DY`, `:CD`, `:mDY`, `:PRPplus`, `:HSplus`, `:FR`, `:HZ` or `:HZplus` |
 | `beta_factor` | `nothing` | Factor ``\eta\in[0,1]`` of `:DY` and `:CD`; `nothing` means ``0.99\,(1-\sigma)/(1+\sigma)`` with `:DY` and ``0.99\,(1-\sigma)`` with `:CD`. Factor ``\delta\in(0,1]`` of `:FR`; `nothing` means ``0.98`` |
 | `tau` | `nothing` | Parameter ``\tau\ge 1`` of `:mDY`; `nothing` means ``1.02`` |
-| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus`; `nothing` means ``0.4``, or ``0.1`` with `search_condition = :strong` |
+| `sufficient_descent` | `nothing` | Constant ``c\in(0,1]`` of the sufficient descent test of `:PRPplus`, `:HSplus`, `:FR`, `:HZ` and `:HZplus`; `nothing` means ``0.1`` with `:PRPplus`, `:HSplus` and `:FR` (``0.4`` with `search_condition = :standard`) and ``0.4`` with `:HZ` and `:HZplus` |
 | `sufficient_descent_factor` | `nothing` | Factor ``\rho\in(0,1]`` that relaxes the sufficient descent test of the same rules to ``\rho\,c`` in place of ``c``; `nothing` means ``1`` |
 | `hz_mu` | `nothing` | Parameter ``\mu>1/4`` of `:HZ` and `:HZplus`; `nothing` means ``1`` |
 | `hz_eta` | `nothing` | Constant ``\bar\eta>0`` of the truncation of `:HZ`; `nothing` means ``0.01`` |
-| `search_condition` | `nothing` | Conditions of the first line search of each iteration with `:PRPplus`, `:HSplus` and `:FR`, `:standard` or `:strong` (standard or strong Wolfe conditions); `nothing` means `:standard` |
+| `search_condition` | `nothing` | Conditions of the first line search of each iteration with `:PRPplus`, `:HSplus` and `:FR`, `:strong` or `:standard` (strong or standard Wolfe conditions); `nothing` means `:strong` |
 | `first_step` | `:inverse_norm` | First trial step of the first iteration, `:inverse_norm` (``1/\lVert d^0\rVert``) or `:at_least_one` (``\max(1/\lVert d^0\rVert,\,1)``), where ``d^0`` is the first direction |
 | `initial_step_min`, `initial_step_max` | `1e-2`, `1e2` | Truncation of the first trial step after the first iteration |
 | `verbose` | `1` | `0` suppresses the output |
@@ -452,7 +461,7 @@ julia> converged(fr)
 true
 
 julia> fr = ConjugateGradient(f, Jf, [3.0, 1.0],
-           ConjugateGradient_options(verbose=0, beta=:FR, search_condition=:strong));
+           ConjugateGradient_options(verbose=0, beta=:FR, search_condition=:standard));
 
 julia> converged(fr)
 true
@@ -498,18 +507,18 @@ descent direction available). See [Results and stopping](@ref).
       search. The article analyzes the method without restarts.
     - **Sufficient descent with `:PRPplus`, `:HSplus` and `:FR`.** The
       article uses these three rules with the strong Wolfe conditions and the
-      constant ``c=0.1`` in its experiments. The solver uses the scheme of
-      [Goncalves2020Extension](@cite) described in the section
-      [Sufficient descent test](@ref cg-sufficient-descent), with the Wolfe
-      conditions with an upper tolerance and ``c=0.4``. That article states
-      the scheme for the Hager–Zhang parameter and also uses it with the
-      Hestenes–Stiefel parameter. The option `search_condition = :strong`
-      gives the conditions and the constant of the article, and repeats the
-      line search by the same scheme. The default test is the one of that
-      article, and the option `sufficient_descent_factor` relaxes it. One
-      point of the solver is not in the statement of the scheme: the line
-      search is not repeated when the tolerance is below
-      ``\varepsilon_T/2``.
+      constant ``c=0.1`` in its experiments, and the defaults of the solver
+      are these. The article does not state how the line search is continued
+      when a direction fails the test. The solver repeats it with the
+      tolerances of the scheme of [Goncalves2020Extension](@cite), described
+      in the section [Sufficient descent test](@ref cg-sufficient-descent).
+      That article states the scheme for the Hager–Zhang parameter and also
+      uses it with the Hestenes–Stiefel parameter. The option
+      `search_condition = :standard` gives the whole scheme, with the standard
+      Wolfe conditions in the first line search and ``c=0.4``. The option
+      `sufficient_descent_factor` relaxes the test. One point of the solver is
+      not in the statement of the scheme: the line search is not repeated when
+      the tolerance is below ``\varepsilon_T/2``.
     - **Hager–Zhang parameter.** The rules `:HZ` and `:HZplus` are not in the
       article. They follow the scheme and the constants of
       [Goncalves2020Extension](@cite). In addition to the threshold
@@ -556,9 +565,11 @@ these methods published by L. F. Prudente
   first iteration (options `initial_step_min` and `initial_step_max`).
 - The return to ``v(x)`` after a line search that ended with a warning, whose
   step is accepted.
-- The use of the scheme of the section
-  [Sufficient descent test](@ref cg-sufficient-descent) also with `:PRPplus`
-  and `:FR`.
+- The use of the scheme of [Goncalves2020Extension](@cite) also with
+  `:PRPplus` and `:FR`. The whole scheme, with the standard Wolfe conditions
+  in the first line search and ``c=0.4``, is the option
+  `search_condition = :standard`, which is not the default. The default uses
+  from this scheme the repetition of the line search.
 - The first trial step ``\max(1/\lVert d^0\rVert,\,1)`` of the option
   `first_step = :at_least_one`, which is not the default.
 - The factor ``0.99`` in the sufficient descent test, obtained with

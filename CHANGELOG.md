@@ -79,7 +79,8 @@
   search is `Wolfe(condition=:tolerance)` of MultiObjectiveLineSearches (`main`, `59e007a` or
   later), and the new constant `CONJUGATE_GRADIENT_TOLERANCE_LINESEARCH` is its default. A
   direction is accepted when `f(xₖ, dₖ) ≤ c·f(xₖ, v(xₖ))`, with the new option
-  `sufficient_descent` (`c` in `(0, 1]`, default `0.4`). The new option
+  `sufficient_descent` (`c` in `(0, 1]`; default `0.1` with `:PRPplus`, `:HSplus` and `:FR`, and
+  `0.4` with `:HZ`, `:HZplus` and `search_condition = :standard`). The new option
   `sufficient_descent_factor` (`ρ` in `(0, 1]`, default `1`) relaxes the test to `ρc` in place of
   `c`. Otherwise the line search from `xₖ₋₁` is
   repeated with the upper tolerance `ε = min(-0.75(1 - c)·f(xₖ, v(xₖ))/βₖ, f(xₖ, dₖ₋₁)/2)`, or,
@@ -105,12 +106,13 @@
   replaced by `β = (1 - c)·f(xₖ, v(xₖ))/f(xₖ, -dₖ₋₁)`, without repeating the line search.
   `beta_factor` and `tau` must be `nothing` with these rules, `hz_eta` with `:HZplus`, and `hz_mu`
   and `hz_eta` with the others. Runs with the other rules are unchanged.
-- `ConjugateGradient_options(search_condition=:standard | :strong)`, with `:PRPplus`, `:HSplus` and
+- `ConjugateGradient_options(search_condition=:strong | :standard)`, with `:PRPplus`, `:HSplus` and
   `:FR` only: curvature condition of the first line search of each iteration. `:strong` asks for
-  the strong Wolfe conditions, as in the experiments of Lucambio Pérez and Prudente (2018), and
-  changes the default of `sufficient_descent` to `0.1`, the constant of those experiments. The
+  the strong Wolfe conditions, with `sufficient_descent = 0.1` by default, as in the experiments of
+  Lucambio Pérez and Prudente (2018). `:standard` asks for the standard Wolfe conditions, with
+  `sufficient_descent = 0.4` by default, as in the scheme of Gonçalves and Prudente (2020). The
   sufficient descent test and the repeated line search are the same. `nothing` (default) means
-  `:standard`, and the runs without the option are unchanged.
+  `:strong` (see Changed).
 - Result field `n_repeated_searches` (`ConjugateGradient` with `:PRPplus`, `:HSplus`, `:FR`, `:HZ` or
   `:HZplus`): line searches repeated after a failed sufficient descent test; 0 otherwise.
 - Result field `n_scaled_directions` (`SteepestDescent` and `ConjugateGradient`): iterations whose
@@ -118,6 +120,11 @@
 
 ### Changed
 
+- `ConjugateGradient` with `beta = :PRPplus`, `:HSplus` and `:FR`: the first line search of each
+  iteration now asks by default for the strong Wolfe conditions, and the default of
+  `sufficient_descent` is `0.1` instead of `0.4`, as in the experiments of Lucambio Pérez and
+  Prudente (2018). Runs with these rules change. `search_condition = :standard` restores the former
+  runs bit for bit, with the former default `0.4`. Runs with the other rules are unchanged.
 - `SteepestDescent` and `ConjugateGradient` with `m ≥ 7` objectives: the weights of the steepest
   descent direction come from Wolfe's minimum-norm-point algorithm (Wolfe, 1976), written in Julia
   in the element type of `x0`, instead of a quadratic program solved by HiGHS. Results with
