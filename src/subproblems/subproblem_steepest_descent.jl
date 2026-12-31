@@ -122,17 +122,19 @@ end
 
 # Optimality test of x = JF'γ on the rows p_j of JF: xᵀp_j ≥ ‖x‖² for every j. A gap
 # δ = max_j(‖x‖² - xᵀp_j) bounds the error, ‖x - x*‖² ≤ δ, with x* the minimum-norm point. The
-# allowance is √eps·‖x‖² (θ correct to about half of the digits) plus the rounding of an x of
-# the size of the shortest p_j; the rounding of the computed x, eps·Σγ_i‖p_i‖, counts in the gap.
-# Weights computed from M can fail the test: with norms ‖p_j‖ in a ratio ≳ 1/√eps, or two faces
-# with nearly equal values, the rounding errors of M decide them.
+# allowance is max(1e-6, √eps)·‖x‖² (a relative error of θ of at most twice that factor) plus the
+# rounding of an x of the size of the shortest p_j; the rounding of the computed x,
+# eps·Σγ_i‖p_i‖, counts in the gap. Weights that fail the test come from rounding errors of M that
+# are not small against ‖x‖²: gradients of very different norms, a small ‖x‖, or two faces with
+# nearly equal values. Correct weights can also fail, when the slopes xᵀp_j are lost in rounding.
 function _is_min_norm(JF::AbstractMatrix{T}, γ::Vector{T}) where {T}
     m, n = size(JF)
     x = JF' * γ
     xx = dot(x, x)
     nrm = [norm(view(JF, i, :)) for i in 1:m]
     tol = eps(T) * (10 * sqrt(T(max(m, n))) * (sqrt(xx) + minimum(nrm)) - dot(γ, nrm))
-    return all(i -> xx - dot(view(JF, i, :), x) <= sqrt(eps(T)) * xx + tol * nrm[i], 1:m)
+    slack = max(T(1e-6), sqrt(eps(T)))
+    return all(i -> xx - dot(view(JF, i, :), x) <= slack * xx + tol * nrm[i], 1:m)
 end
 
 """
