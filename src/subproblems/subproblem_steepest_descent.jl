@@ -106,8 +106,11 @@ function steepest_descent_weights(JF::AbstractMatrix{T},
                                   max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
     m, n = size(JF)
     if m <= 6
-        γ, = simplex_qp(Symmetric(JF * JF'))
-        _is_min_norm(JF, γ) && return γ, true, ""
+        M = JF * JF'
+        if all(isfinite, M)  # not when JF has a nonfinite value or M overflows
+            γ, = simplex_qp(Symmetric(M))
+            _is_min_norm(JF, γ) && return γ, true, ""
+        end
     end
     γ, ws = workspace === nothing ? (Vector{T}(undef, m), MinNormPointWorkspace{T}(m, n)) :
                                     (workspace.γ, workspace.min_norm)
