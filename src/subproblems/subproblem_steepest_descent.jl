@@ -26,16 +26,15 @@ function simplex_qp(M::AbstractMatrix{T}) where {T<:AbstractFloat}
     throw(ArgumentError("simplex_qp takes m ≤ 6; for m = $m use steepest_descent_weights(JF)"))
 end
 
-# Minimizer of q(t) = ½‖t g₁ + (1 - t) g₂‖² on [0, 1], with M = Gram matrix of g₁, g₂.
+# Minimizer of q(t) = ½‖t g₁ + (1 - t) g₂‖² on [0, 1], with M = Gram matrix of g₁, g₂. The weight
+# of g₂ is not computed as 1 - t, which loses its digits when it is small.
 function _simplex_qp_two(M::AbstractMatrix{T}) where {T}
     a = M[1, 1] - 2 * M[1, 2] + M[2, 2]  # ‖g₁ - g₂‖² ≥ 0
-    t = if a > zero(T)
-        clamp((M[2, 2] - M[1, 2]) / a, zero(T), one(T))
-    else
-        # g₁ = g₂ up to rounding: q is constant; take the endpoint with the smaller value
-        M[1, 1] <= M[2, 2] ? one(T) : zero(T)
+    if zero(T) < a < T(Inf)
+        return clamp.(T[(M[2, 2] - M[1, 2]) / a, (M[1, 1] - M[1, 2]) / a], zero(T), one(T))
     end
-    return T[t, one(T) - t]
+    # g₁ = g₂ up to rounding (q is constant), or a overflows: the endpoint with the smaller value
+    return M[1, 1] <= M[2, 2] ? T[1, 0] : T[0, 1]
 end
 
 # Every minimizer of a convex quadratic over the simplex solves the KKT system on the face
