@@ -128,7 +128,7 @@
 - `SteepestDescent` and `ConjugateGradient` with `m ≥ 7` objectives: the weights of the steepest
   descent direction come from Wolfe's minimum-norm-point algorithm (Wolfe, 1976), written in Julia
   in the element type of `x0`, instead of a quadratic program solved by HiGHS. Results with
-  `m ≥ 7` may change at the rounding level; with `m ≤ 6` they are unchanged bit for bit. If the
+  `m ≥ 7` may change at the rounding level; for `m ≤ 6`, see Fixed. If the
   algorithm finds no solution within its limit of major cycles, the solver stops with
   `:subproblem_failure`. The internal `simplex_qp` now takes only `m ≤ 6` (`ArgumentError`
   otherwise); the internal `steepest_descent_weights(JF)` chooses between the two.
@@ -148,6 +148,12 @@
 
 ### Fixed
 
+- `SteepestDescent` and `ConjugateGradient` with `m ≤ 6` objectives: rounding could give wrong
+  weights of the steepest descent direction when the norms of the gradients differ by many orders
+  of magnitude or when two faces of the simplex have nearly equal values. The weights are now
+  checked, and Wolfe's minimum-norm-point algorithm replaces those that fail; the others are
+  unchanged bit for bit. Gradients whose squares overflow no longer give `NaN` weights or an
+  `ArgumentError`.
 - An exception thrown inside HiGHS (CondG subproblem, `stationarity_norm = :max`) or Ipopt
   (ProxGrad and PDFPM subproblems) stops the solver with `:subproblem_failure` and a message
   with `"HiGHS: exception "` or `"Ipopt: exception "`, the type of the exception and the first
