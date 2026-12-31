@@ -85,6 +85,49 @@ end
         γ, success, _ = MOSolvers.steepest_descent_weights(JF)
         @test success && solves_subproblem(JF, γ)
     end
+    # Both weights keep their digits, however small: ⟨g₁, g₂⟩ ≤ 0, so that no difference cancels.
+    for (T, exponents) in ((Float64, (2, 3, 4, 6, 9, 12, 15)), (Float32, (1, 2, 3, 4, 6))),
+        e in exponents, c in (1.0, 1.7, 3.1), JF in (T[1 0.3; -c*exp10(e) 1], T[-c*exp10(e) 1; 1 0.3])
+
+        γ, success, _ = MOSolvers.steepest_descent_weights(JF)
+        g1, g2 = big.(JF[1, :]), big.(JF[2, :])
+        exact = [dot(g2, g2 - g1), dot(g1, g1 - g2)] / sum(abs2, g1 - g2)
+        @test success && all(abs.(γ .- exact) .<= 20 * eps(T) .* exact)
+    end
+end
+
+@testset "Steepest descent: optimality test of the weights" begin
+    correct_theta(JF, γ) = abs(sum(abs2, big.(JF)' * big.(γ)) / 2 - exact_theta(JF)) <= 1e-6 * exact_theta(JF)
+    # Orthonormal gradients: with γ = (½ + δ, ½ - δ), ‖x‖² = ½ + 2δ² and the gap is δ + 2δ².
+    # Accepted for a gap below max(1e-6, √eps)·‖x‖², and rejected above.
+    for (T, accepted, rejected) in ((Float64, 2e-7, 2e-6), (Float32, 5f-5, 5f-4))
+        JF = T[1 0; 0 1]
+        @test MOSolvers._is_min_norm(JF, T[0.5 + accepted, 0.5 - accepted])
+        @test !MOSolvers._is_min_norm(JF, T[0.5 + rejected, 0.5 - rejected])
+    end
+    # Near a Pareto critical point (‖x‖ = δ), with norms in a ratio K from 20 to 1000: the
+    # weights computed from M are correct and accepted, although rounding perturbs the slopes.
+    K_δ = ((21, 2e-3), (30, 2e-3), (70, 1e-2), (100, 1e-2), (210, 2e-2), (300, 2e-2), (700, 5e-2), (1000, 5e-2))
+    for (K, δ) in K_δ
+        JF = [0.6 0.8 0.0; K δ 0.0; -1.3K δ 0.0]
+        γ = MOSolvers.simplex_qp(Symmetric(JF * JF'))[1]
+        @test MOSolvers._is_min_norm(JF, γ) && MOSolvers.steepest_descent_weights(JF)[1] == γ
+        @test correct_theta(JF, γ)
+        # Closer to the critical point the slopes are lost in rounding: the test rejects the
+        # weights, and the result is still the solution.
+        JF[2:3, 2] .= δ / 100
+        γ = MOSolvers.simplex_qp(Symmetric(JF * JF'))[1]
+        @test !MOSolvers._is_min_norm(JF, γ)
+        @test correct_theta(JF, MOSolvers.steepest_descent_weights(JF)[1])
+    end
+    # A workspace reused by calls that fall back to min_norm_point! and calls that do not.
+    ws = MOSolvers.SteepestDescentWorkspace{Float64}(3, 3)
+    rejected(δ) = [0.6 0.8 0.0; 100 δ 0.0; -130 δ 0.0]
+    for JF in (rejected(1e-4), rejected(2e-4), Matrix(1.0I, 3, 3), rejected(1e-4), rejected(3e-4))
+        γ, success, _ = MOSolvers.steepest_descent_weights(JF, ws)
+        @test success && γ == MOSolvers.steepest_descent_weights(JF)[1] && correct_theta(JF, γ)
+        @test (γ === ws.γ) == (JF != I)
+    end
 end
 
 @testset "Steepest descent: faces with nearly equal values" begin
@@ -102,6 +145,29 @@ end
         MOSolvers.steepest_descent_direction!(d, JF)
         @test success && solves_subproblem(JF, γ) && maximum(JF * d) < 0
     end
+    # The same in Float32, with larger differences between the slopes; and faces with k active
+    # gradients, x + wᵢ with Σwᵢ = 0 and wᵢ ⟂ x, and m - k inactive ones, of slope 3‖x‖².
+    for m in 3:6, δ in (0.2f0, 0.3f0, 0.5f0), c in (0.2f0, 0.4f0), s in (1.0f0, 1.7f0, 3.1f0, 4.3f0)
+        JF = zeros(Float32, m, m)
+        JF[1, 1], JF[2, 1], JF[1, m], JF[2, m] = 8.93f0s, -6.08f0s, δ, δ
+        for i in 3:m
+            JF[i, 1], JF[i, i - 1], JF[i, m] = i * s, 52.1f0s / (i - 2), -c / (i - 2)
+        end
+        γ, success, _ = MOSolvers.steepest_descent_weights(JF)
+        @test success && solves_subproblem(JF, γ) && maximum(JF * -(JF' * γ)) < 0
+    end
+    for m in 3:6, k in 2:m
+        JF = zeros(Float32, m, m)
+        JF[:, m] .= [i <= k ? 0.5f0 : 1.5f0 for i in 1:m]
+        for i in 1:k, j in 1:(k - 1)
+            JF[i, j] = i == j ? 3 : i == k ? -3 : 0
+        end
+        for i in (k + 1):m
+            JF[i, i - 1] = 2
+        end
+        γ, success, _ = MOSolvers.steepest_descent_weights(JF)
+        @test success && maximum(abs.(γ .- [i <= k ? 1 / k : 0 for i in 1:m])) <= 1e-5
+    end
     # The origin is in the hull of the large gradients and near the short one: v = 0 up to the
     # rounding of the short one, not of the large ones.
     for e in 5:12, c in (1.0, 1.7, 3.1, 4.3, 7.9)
@@ -112,12 +178,26 @@ end
     end
 end
 
-@testset "Steepest descent: overflow and nonfinite Jacobians" begin
+@testset "Steepest descent: overflow, underflow and nonfinite Jacobians" begin
     G = [1 2 0; -1 1 0; 0.5 0 1; 0.3 -1 2; 2 2 1; 1 -1 3]
     for (T, scale) in ((Float64, 2.0^600), (Float32, 2.0f0^80)), m in 1:6
         JF = T.(G[1:m, :])
         γ, success, _ = MOSolvers.steepest_descent_weights(scale .* JF)  # JF·JF' overflows
         @test success && solves_subproblem(JF, γ)
+        # JF·JF' is finite, but not ‖g₁ - g₂‖²
+        if m == 2
+            JFfar = sqrt(floatmax(T)) * T[0.7 0; -0.3 0.64]
+            γ, success, _ = MOSolvers.steepest_descent_weights(JFfar)
+            @test all(isfinite, JFfar * JFfar') && success && solves_subproblem(JFfar, γ)
+        end
+        # The squares underflow, for every gradient or for one of them, and with them θ = -½‖v‖².
+        tiny = T === Float64 ? 1e-160 : 1f-25
+        for rows in (1:m, 1:1, m:m)
+            JFtiny = copy(JF); JFtiny[rows, :] .*= tiny
+            γ, success, _ = MOSolvers.steepest_descent_weights(JFtiny)
+            @test success && all(>=(0), γ) && abs(sum(γ) - 1) <= 10 * eps(T)
+            @test sum(abs2, JFtiny' * γ) <= sqrt(floatmin(T)) * eps(T)
+        end
         for bad in (NaN, Inf, -Inf), i in 1:m
             JFbad = copy(JF); JFbad[i, 2] = bad
             γ, success, message = MOSolvers.steepest_descent_weights(JFbad)

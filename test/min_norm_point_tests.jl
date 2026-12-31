@@ -320,10 +320,17 @@ end
     @test_throws DimensionMismatch MOSolvers.min_norm_point!(zeros(29), MOSolvers.MinNormPointWorkspace{Float64}(30, 10), JF)
     @test_throws ArgumentError MOSolvers.MinNormPointWorkspace{Float64}(0, 3)
     @test_throws ArgumentError MOSolvers.simplex_qp(Symmetric(JF * JF'))
-    # m ≤ 6: the former subproblem, bit for bit.
+    # m ≤ 6: the former subproblem, bit for bit; for m = 2, whose second weight was 1 - t, up to
+    # the rounding of a quotient of numbers of order one.
     for m in 1:6
         J = randn(rng, m, 5)
-        @test MOSolvers.steepest_descent_weights(J)[1] == MOSolvers.simplex_qp(Symmetric(J * J'))[1]
+        γ, M = MOSolvers.steepest_descent_weights(J)[1], Symmetric(J * J')
+        if m == 2
+            t = clamp((M[2, 2] - M[1, 2]) / (M[1, 1] - 2M[1, 2] + M[2, 2]), 0, 1)
+            @test maximum(abs.(γ .- [t, 1 - t])) <= 4eps()
+        else
+            @test γ == MOSolvers.simplex_qp(M)[1]
+        end
     end
 end
 
