@@ -149,11 +149,14 @@
 ### Fixed
 
 - `SteepestDescent` and `ConjugateGradient` with `m ≤ 6` objectives: rounding could give wrong
-  weights of the steepest descent direction when the norms of the gradients differ by many orders
-  of magnitude or when two faces of the simplex have nearly equal values. The weights are now
-  checked, and Wolfe's minimum-norm-point algorithm replaces those that fail; the others are
-  unchanged bit for bit. Gradients whose squares overflow no longer give `NaN` weights or an
-  `ArgumentError`.
+  weights of the steepest descent direction, for gradients of very different norms or two faces of
+  the simplex with nearly equal values. The weights are now accepted when every slope satisfies
+  `∇fᵢᵀv ≤ -‖v‖²` up to `max(1e-6, √eps)·‖v‖²` and a rounding term; otherwise Wolfe's
+  minimum-norm-point algorithm computes them. That includes some correct weights near a Pareto
+  critical point, where rounding hides the slopes. For `m = 2`, the second weight is no longer
+  computed as one minus the first, so results may change at the rounding level; for `3 ≤ m ≤ 6`,
+  accepted weights are unchanged bit for bit. Gradients whose squares overflow no longer give
+  `NaN` weights or an `ArgumentError`.
 - An exception thrown inside HiGHS (CondG subproblem, `stationarity_norm = :max`) or Ipopt
   (ProxGrad and PDFPM subproblems) stops the solver with `:subproblem_failure` and a message
   with `"HiGHS: exception "` or `"Ipopt: exception "`, the type of the exception and the first
