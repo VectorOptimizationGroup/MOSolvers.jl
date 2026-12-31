@@ -4,7 +4,8 @@
 # d = -JF'γ, where γ minimizes ½‖JF'γ‖² over the unit simplex (the dual of problem (2)
 # of Fliege and Svaiter). The optimal value of (2) is θ = -½‖d‖².
 #
-# m ≤ 6: closed form (m = 2) or enumeration of the faces of the simplex, from M = JF·JF'.
+# m ≤ 6: closed form (m = 2) or enumeration of the faces of the simplex, from M = JF·JF'. The
+# weights are checked on the rows of JF; if they fail, the algorithm for m ≥ 7 replaces them.
 # m ≥ 7: Wolfe's minimum-norm-point algorithm on the rows of JF (min_norm_point.jl), which
 # does not form M.
 
@@ -93,17 +94,21 @@ end
     steepest_descent_weights(JF, workspace=nothing; max_iter=50m + 100) -> (γ, success, message)
 
 Weights `γ` of the steepest descent direction `d = -JF'γ`: a minimizer of `½‖JF'γ‖²` over the
-unit simplex. For `m ≤ 6`, [`simplex_qp`](@ref) on `JF·JF'` (exact); for `m ≥ 7`, Wolfe's
-minimum-norm-point algorithm ([`min_norm_point!`](@ref)) on the rows of `JF`, with at most
-`max_iter` major cycles. On failure (`success == false`), `γ` is filled with `NaN` and
-`message` gives the cause. With a [`SteepestDescentWorkspace`](@ref), the minimum-norm-point
-algorithm does not allocate and the `γ` returned is `workspace.γ`, overwritten by the next call.
+unit simplex. For `m ≤ 6`, [`simplex_qp`](@ref) on `JF·JF'`, when its weights pass the optimality
+test on the rows of `JF`; otherwise, and for `m ≥ 7`, Wolfe's minimum-norm-point algorithm
+([`min_norm_point!`](@ref)) on the rows of `JF`, with at most `max_iter` major cycles. On
+failure (`success == false`), `γ` is filled with `NaN` and `message` gives the cause. With a
+[`SteepestDescentWorkspace`](@ref), the minimum-norm-point algorithm does not allocate and the `γ`
+returned is `workspace.γ`, overwritten by the next call.
 """
 function steepest_descent_weights(JF::AbstractMatrix{T},
                                   workspace::Union{Nothing, SteepestDescentWorkspace{T}} = nothing;
                                   max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
     m, n = size(JF)
-    m <= 6 && return simplex_qp(Symmetric(JF * JF'))
+    if m <= 6
+        γ, = simplex_qp(Symmetric(JF * JF'))
+        _is_min_norm(JF, γ) && return γ, true, ""
+    end
     γ, ws = workspace === nothing ? (Vector{T}(undef, m), MinNormPointWorkspace{T}(m, n)) :
                                     (workspace.γ, workspace.min_norm)
     status, iterations = min_norm_point!(γ, ws, JF; max_iter)
@@ -111,6 +116,21 @@ function steepest_descent_weights(JF::AbstractMatrix{T},
     status === :max_iter &&
         return γ, false, "minimum-norm point (Wolfe): no solution in $iterations major cycles"
     return γ, false, "minimum-norm point (Wolfe): nonfinite Jacobian or weights"
+end
+
+# Optimality test of x = JF'γ on the rows p_j of JF: xᵀp_j ≥ ‖x‖² for every j. A gap
+# δ = max_j(‖x‖² - xᵀp_j) bounds the error, ‖x - x*‖² ≤ δ, with x* the minimum-norm point. The
+# allowance is √eps·‖x‖² (θ correct to about half of the digits) plus the rounding of an x of
+# the size of the shortest p_j; the rounding of the computed x, eps·Σγ_i‖p_i‖, counts in the gap.
+# Weights computed from M can fail the test: with norms ‖p_j‖ in a ratio ≳ 1/√eps, or two faces
+# with nearly equal values, the rounding errors of M decide them.
+function _is_min_norm(JF::AbstractMatrix{T}, γ::Vector{T}) where {T}
+    m, n = size(JF)
+    x = JF' * γ
+    xx = dot(x, x)
+    nrm = [norm(view(JF, i, :)) for i in 1:m]
+    tol = eps(T) * (10 * sqrt(T(max(m, n))) * (sqrt(xx) + minimum(nrm)) - dot(γ, nrm))
+    return all(i -> xx - dot(view(JF, i, :), x) <= sqrt(eps(T)) * xx + tol * nrm[i], 1:m)
 end
 
 """
