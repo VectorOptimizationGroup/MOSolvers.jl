@@ -153,7 +153,8 @@ end
 # `fma` and the sums with the error-free transformation of Knuth (Ogita, Rump and Oishi, SIAM J.
 # Sci. Comput. 26, 2005, algorithm Dot2). In the working precision the error of JF'γ is of the order
 # of eps·Σγ_i‖p_i‖, which hides the difference between two sets of weights when JF'γ is much
-# shorter than the gradients.
+# shorter than the gradients. The components are scaled by a power of two before the norm, whose
+# digits would be lost when their squares underflow.
 function _combination_norm(JF::AbstractMatrix{T}, γ::AbstractVector{T}) where {T}
     m, n = size(JF)
     x = Vector{T}(undef, n)
@@ -169,7 +170,11 @@ function _combination_norm(JF::AbstractMatrix{T}, γ::AbstractVector{T}) where {
         end
         x[j] = s + c
     end
-    return norm(x)
+    a = maximum(abs, x)
+    (iszero(a) || !isfinite(a)) && return a
+    e = exponent(a)
+    x .= ldexp.(x, -e)
+    return ldexp(norm(x), e)
 end
 
 """

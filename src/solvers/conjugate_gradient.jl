@@ -754,8 +754,8 @@ Wolfe line search.
 
 With `f(x, u) = maxᵢ ∇fᵢ(x)ᵀu` and `v(x) = -JF(x)ᵀγ` the steepest descent direction (`γ`
 minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; from the faces of the simplex for up to six
-objectives, from Wolfe's minimum-norm-point algorithm beyond, or when the weights of the faces
-fail their check),
+objectives, compared with Wolfe's minimum-norm-point algorithm when they fail a check on the
+gradients, and from that algorithm beyond six),
 the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
 
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),
