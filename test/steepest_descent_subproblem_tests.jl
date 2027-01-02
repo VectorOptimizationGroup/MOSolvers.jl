@@ -186,15 +186,48 @@ end
         MOSolvers.min_norm_point!(weights, MOSolvers.MinNormPointWorkspace{T}(size(JF)...), JF)
         return weights
     end
-    # Two opposite gradients and a shorter one: v = 0 exactly, with the weights (½, ½, 0) of M. They
-    # fail the test on the rows, and the stop of Wolfe's algorithm accepts a longer point.
+    # Of the weights of M and those of Wolfe's algorithm, never the set with the longer JF'γ, up to
+    # the comparison in twice the working precision (eps²·max‖∇fᵢ‖). The weights of M depend on
+    # the rounding of JF·JF', which changes with the BLAS kernel; those of Wolfe's algorithm do not.
+    function never_longer(JF::Matrix{T}, γ, candidate) where {T}
+        rounding = 50 * eps(T)^2 * maximum(norm, eachrow(JF))
+        return exact_norm(JF, γ) <= (1 + 4 * eps(T)) * min(exact_norm(JF, candidate), exact_norm(JF, wolfe(JF))) + rounding
+    end
+    # ‖JF'γ‖ in twice the working precision, against BigFloat: JF'γ much shorter than the gradients
+    # (the last one is nearly minus the combination of the others), also with squares that underflow.
+    rng = MersenneTwister(20270102)
+    for T in (Float64, Float32), scale in (one(T), T === Float64 ? 1e-160 : 1f-22), _ in 1:100
+        m, n = rand(rng, 2:6), rand(rng, 1:6)
+        weights = rand(rng, T, m) .+ T(0.01)
+        weights ./= sum(weights)
+        JF = randn(rng, T, m, n) .* T(exp10(rand(rng, 0:6)))
+        JF[m, :] .= (randn(rng, T, n) .* T(exp10(-rand(rng, 0:8))) .- JF[1:(m - 1), :]' * weights[1:(m - 1)]) ./ weights[m]
+        JF .*= scale
+        reference = exact_norm(JF, weights)
+        @test abs(MOSolvers._combination_norm(JF, weights) - reference) <=
+              8 * eps(T) * reference + 50 * eps(T)^2 * maximum(norm, eachrow(JF))
+    end
+    # Two opposite gradients and a shorter one: v = 0 exactly, with the weights (½, ½, 0), which M
+    # gives in nearly every case. They fail the test on the rows, and the stop of Wolfe's algorithm
+    # accepts a longer point.
+    exact = 0
     for T in (Float64, Float32), L in T[1e3, 1e5, 1e8, 1e13, 1e15], JF in (T[L L/1000; -L -L/1000; 0.5 2], T[0.5 2; L L/1000; -L -L/1000])
         ws = MOSolvers.SteepestDescentWorkspace{T}(3, 2)
+        candidate = MOSolvers.simplex_qp(Symmetric(JF * JF'))[1]
         γ, success, _ = MOSolvers.steepest_descent_weights(JF, ws)
-        @test success && γ === ws.γ && iszero(JF' * γ) && γ == MOSolvers.steepest_descent_weights(JF)[1]
-        @test !MOSolvers._is_min_norm(JF, γ)
+        @test success && γ == MOSolvers.steepest_descent_weights(JF)[1]
+        MOSolvers._is_min_norm(JF, candidate) && continue
+        @test γ === ws.γ && never_longer(JF, γ, candidate)
+        if iszero(JF' * candidate)
+            exact += 1
+            @test iszero(JF' * γ)
+        end
     end
+    @test exact >= 10
     @test any(L -> !iszero([L L/1000; -L -L/1000; 0.5 2]' * wolfe([L L/1000; -L -L/1000; 0.5 2])), [1e3, 1e5, 1e8, 1e13, 1e15])
+    # Wolfe's algorithm without a solution is a failure, also when M gave weights.
+    γ, success, message = MOSolvers.steepest_descent_weights([1e8 1e5; -1e8 -1e5; 0.5 2]; max_iter=0)
+    @test !success && all(isnan, γ) && occursin("no solution in 0 major cycles", message)
     # The same in the solvers: every point is Pareto critical, whatever the size of the gradients.
     for L in (1e3, 1e8, 1e13, 1e15)
         f(x) = [L * (x[1] + x[2] / 1000), -L * (x[1] + x[2] / 1000), 0.5x[1] + 2x[2]]
@@ -203,16 +236,21 @@ end
         cg = ConjugateGradient(f, J, zeros(2), ConjugateGradient_options(; verbose=0))
         @test converged(sd) && sd.iter == 0 && converged(cg) && cg.iter == 0
     end
-    # Near a Pareto critical point, with ‖v‖ = 1e-3 against gradients of norm 1e6: three gradients
-    # whose mean is v, and a fourth one that is inactive.
-    JF = [752443.9147675814 703126.0726682947 -285436.09170076594
-          -722065.1278662086 -1.7625697250774442e6 132745.92239084747
-          -30378.785567378185 1.0594436520633495e6 152690.17197466627
-          -19767.973788238985 -22420.974652030094 6986.478103010252]
-    γ, success, _ = MOSolvers.steepest_descent_weights(JF)
-    @test success && !MOSolvers._is_min_norm(JF, MOSolvers.simplex_qp(Symmetric(JF * JF'))[1])
-    @test abs(exact_norm(JF, γ)^2 / 2 - exact_theta(JF)) <= 1e-9 * exact_theta(JF)
-    @test exact_norm(JF, wolfe(JF))^2 / 2 > 1.01 * exact_theta(JF)
+    # Near a Pareto critical point, with ‖v‖ = 1e-3 against gradients of norm 1e6 (three gradients
+    # whose mean is v, and a fourth one that is inactive): Wolfe's algorithm stops 1% above θ. And
+    # a Jacobian of nearly rank one on which it stops without progress.
+    near_critical = [752443.9147675814 703126.0726682947 -285436.09170076594
+                     -722065.1278662086 -1.7625697250774442e6 132745.92239084747
+                     -30378.785567378185 1.0594436520633495e6 152690.17197466627
+                     -19767.973788238985 -22420.974652030094 6986.478103010252]
+    @test exact_norm(near_critical, wolfe(near_critical))^2 / 2 > 1.01 * exact_theta(near_critical)
+    stalled = Float32[-142.99991 79.29907 141.69975; 68.30904 -37.8811 -67.68807; -0.0002119 0.00029469 0.00016461]
+    for JF in (near_critical, stalled)
+        candidate = MOSolvers.simplex_qp(Symmetric(JF * JF'))[1]
+        γ, success, _ = MOSolvers.steepest_descent_weights(JF)
+        @test success
+        MOSolvers._is_min_norm(JF, candidate) || @test never_longer(JF, γ, candidate)
+    end
     # Whenever the weights of M fail the test, the result is one of the two sets, and never the
     # longer one: gradients that nearly add up to zero, and a pair of opposite ones among others.
     rng = MersenneTwister(20270101)
@@ -234,11 +272,9 @@ end
         fallbacks += 1
         kept += γ == candidate != other
         @test success && (γ == candidate || γ == other)
-        # the comparison is made in twice the working precision: up to eps²·max‖∇fᵢ‖
-        rounding = 50 * eps(T)^2 * maximum(norm, eachrow(JF))
-        @test exact_norm(JF, γ) <= (1 + 4 * eps(T)) * min(exact_norm(JF, candidate), exact_norm(JF, other)) + rounding
+        @test never_longer(JF, γ, candidate)
     end
-    @test fallbacks >= 500 && 100 <= kept <= fallbacks - 100
+    @test fallbacks >= 300 && kept >= 50 && fallbacks - kept >= 50
 end
 
 @testset "Steepest descent: overflow, underflow and nonfinite Jacobians" begin
