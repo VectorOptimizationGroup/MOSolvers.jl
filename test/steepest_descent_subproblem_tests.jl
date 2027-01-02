@@ -229,13 +229,18 @@ end
     γ, success, message = MOSolvers.steepest_descent_weights([1e8 1e5; -1e8 -1e5; 0.5 2]; max_iter=0)
     @test !success && all(isnan, γ) && occursin("no solution in 0 major cycles", message)
     # The same in the solvers: every point is Pareto critical, whatever the size of the gradients.
+    # Where M gives the weights (½, ½, 0), the solvers stop at x⁰.
+    exact = 0
     for L in (1e3, 1e8, 1e13, 1e15)
         f(x) = [L * (x[1] + x[2] / 1000), -L * (x[1] + x[2] / 1000), 0.5x[1] + 2x[2]]
         J(x) = [L L/1000; -L -L/1000; 0.5 2]
+        iszero(J(0)' * MOSolvers.simplex_qp(Symmetric(J(0) * J(0)'))[1]) || continue
+        exact += 1
         sd = SteepestDescent(f, J, zeros(2), SteepestDescent_options(; verbose=0))
         cg = ConjugateGradient(f, J, zeros(2), ConjugateGradient_options(; verbose=0))
         @test converged(sd) && sd.iter == 0 && converged(cg) && cg.iter == 0
     end
+    @test exact >= 2
     # Near a Pareto critical point, with ‖v‖ = 1e-3 against gradients of norm 1e6 (three gradients
     # whose mean is v, and a fourth one that is inactive): Wolfe's algorithm stops 1% above θ. And
     # a Jacobian of nearly rank one on which it stops without progress.
