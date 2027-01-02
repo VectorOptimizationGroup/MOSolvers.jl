@@ -5,7 +5,8 @@
 # of Fliege and Svaiter). The optimal value of (2) is θ = -½‖d‖².
 #
 # m ≤ 6: closed form (m = 2) or enumeration of the faces of the simplex, from M = JF·JF'. The
-# weights are checked on the rows of JF; if they fail, the algorithm for m ≥ 7 replaces them.
+# weights are checked on the rows of JF; if they fail, the algorithm for m ≥ 7 is run, and of the
+# two sets of weights the one with the shorter JF'γ is kept.
 # m ≥ 7: Wolfe's minimum-norm-point algorithm on the rows of JF (min_norm_point.jl), which
 # does not form M.
 
@@ -95,7 +96,9 @@ end
 Weights `γ` of the steepest descent direction `d = -JF'γ`: a minimizer of `½‖JF'γ‖²` over the
 unit simplex. For `m ≤ 6`, [`simplex_qp`](@ref) on `JF·JF'`, when its weights pass the optimality
 test on the rows of `JF`; otherwise, and for `m ≥ 7`, Wolfe's minimum-norm-point algorithm
-([`min_norm_point!`](@ref)) on the rows of `JF`, with at most `max_iter` major cycles. On
+([`min_norm_point!`](@ref)) on the rows of `JF`, with at most `max_iter` major cycles. When the
+weights of `simplex_qp` fail the test, they are still returned if their `JF'γ` is shorter than
+that of the weights of the algorithm. On
 failure (`success == false`), `γ` is filled with `NaN` and `message` gives the cause. With a
 [`SteepestDescentWorkspace`](@ref), the minimum-norm-point algorithm does not allocate and the `γ`
 returned is `workspace.γ`, overwritten by the next call.
@@ -104,17 +107,26 @@ function steepest_descent_weights(JF::AbstractMatrix{T},
                                   workspace::Union{Nothing, SteepestDescentWorkspace{T}} = nothing;
                                   max_iter::Integer = 50 * size(JF, 1) + 100) where {T<:AbstractFloat}
     m, n = size(JF)
+    candidate = nothing
     if m <= 6
         M = JF * JF'
         if all(isfinite, M)  # not when JF has a nonfinite value or M overflows
-            γ, = simplex_qp(Symmetric(M))
-            _is_min_norm(JF, γ) && return γ, true, ""
+            candidate, = simplex_qp(Symmetric(M))
+            _is_min_norm(JF, candidate) && return candidate, true, ""
         end
     end
     γ, ws = workspace === nothing ? (Vector{T}(undef, m), MinNormPointWorkspace{T}(m, n)) :
                                     (workspace.γ, workspace.min_norm)
     status, iterations = min_norm_point!(γ, ws, JF; max_iter)
-    status in (:optimal, :stalled) && return γ, true, ""
+    if status in (:optimal, :stalled)
+        # Both sets of weights are on the simplex, and ‖x - x*‖² ≤ ‖x‖² - ‖x*‖² for x = JF'γ and
+        # the minimum-norm point x*: the shorter x is the one with the better bound. The stop of
+        # Wolfe's algorithm allows for the rounding of the slopes, which near a Pareto critical
+        # point can exceed ‖x‖²; the weights from M can then be the better ones.
+        candidate !== nothing && _combination_norm(JF, candidate) < _combination_norm(JF, γ) &&
+            copyto!(γ, candidate)
+        return γ, true, ""
+    end
     status === :max_iter &&
         return γ, false, "minimum-norm point (Wolfe): no solution in $iterations major cycles"
     return γ, false, "minimum-norm point (Wolfe): nonfinite Jacobian or weights"
@@ -135,6 +147,29 @@ function _is_min_norm(JF::AbstractMatrix{T}, γ::Vector{T}) where {T}
     tol = eps(T) * (10 * sqrt(T(max(m, n))) * (sqrt(xx) + minimum(nrm)) - dot(γ, nrm))
     slack = max(T(1e-6), sqrt(eps(T)))
     return all(i -> xx - dot(view(JF, i, :), x) <= slack * xx + tol * nrm[i], 1:m)
+end
+
+# ‖JF'γ‖, each component of JF'γ accumulated in twice the working precision: the products with
+# `fma` and the sums with the error-free transformation of Knuth (Ogita, Rump and Oishi, SIAM J.
+# Sci. Comput. 26, 2005, algorithm Dot2). In the working precision the error of JF'γ is of the order
+# of eps·Σγ_i‖p_i‖, which hides the difference between two sets of weights when JF'γ is much
+# shorter than the gradients.
+function _combination_norm(JF::AbstractMatrix{T}, γ::AbstractVector{T}) where {T}
+    m, n = size(JF)
+    x = Vector{T}(undef, n)
+    @inbounds for j in 1:n
+        s = c = zero(T)
+        for i in 1:m
+            p = γ[i] * JF[i, j]
+            e = fma(γ[i], JF[i, j], -p)
+            t = s + p
+            z = t - s
+            c += ((s - (t - z)) + (p - z)) + e
+            s = t
+        end
+        x[j] = s + c
+    end
+    return norm(x)
 end
 
 """
