@@ -12,8 +12,10 @@ the point of least Euclidean norm in the convex hull of the gradients.
 
 - For ``m\le 6`` objectives, ``\gamma`` comes from the enumeration of the
   faces of the simplex, and is checked on the rows of the Jacobian. If it
-  fails the check, or if the products of the gradients overflow, ``\gamma``
-  comes from the algorithm of the next item.
+  fails the check, the algorithm of the next item is run, and of the two
+  sets of weights the one that gives the shorter ``J_F(x)^\top\gamma`` is
+  kept. If the products of the gradients overflow, ``\gamma`` comes from
+  that algorithm.
 - For ``m\ge 7``, ``\gamma`` comes from Wolfe's minimum-norm-point algorithm
   [Wolfe1976Finding](@cite), written in Julia. It works in the element type
   of `x0` (including `Float32`), does not allocate in its main loop, and

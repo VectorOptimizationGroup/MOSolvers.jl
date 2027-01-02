@@ -134,8 +134,9 @@ of Fliege and Svaiter, with an optional Barzilai–Borwein initial step and the 
 nonmonotone line search of Mita, Fukuda and Yamashita.
 
 At `xₖ`, the direction is `d = -JF(xₖ)ᵀγ`, where `γ` minimizes `½‖JF(xₖ)ᵀγ‖²` over the
-unit simplex (the dual of the subproblem of Fliege and Svaiter; exact for up to six
-objectives, Wolfe's minimum-norm-point algorithm beyond). A step `α` is accepted when, for every objective,
+unit simplex (the dual of the subproblem of Fliege and Svaiter; from the faces of the simplex
+for up to six objectives, from Wolfe's minimum-norm-point algorithm beyond, or when the weights
+of the faces fail their check). A step `α` is accepted when, for every objective,
 `fᵢ(xₖ + αd) ≤ Rᵢ + c₁α∇fᵢ(xₖ)ᵀd`, where `R` is the componentwise maximum of `F` over the
 last `min(k, memory) + 1` iterates.
 

@@ -753,8 +753,9 @@ vector optimization of Lucambio Pérez and Prudente (SIAM J. Optim., 2018), with
 Wolfe line search.
 
 With `f(x, u) = maxᵢ ∇fᵢ(x)ᵀu` and `v(x) = -JF(x)ᵀγ` the steepest descent direction (`γ`
-minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; exact for up to six objectives, Wolfe's
-minimum-norm-point algorithm beyond),
+minimizes `½‖JF(x)ᵀγ‖²` over the unit simplex; from the faces of the simplex for up to six
+objectives, from Wolfe's minimum-norm-point algorithm beyond, or when the weights of the faces
+fail their check),
 the direction is `d₀ = v(x₀)` and `dₖ = v(xₖ) + βₖdₖ₋₁`, with
 
     βₖ = η·(-f(xₖ, v(xₖ))) / (f(xₖ, dₖ₋₁) - f(xₖ₋₁, dₖ₋₁)),

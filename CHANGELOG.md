@@ -124,7 +124,8 @@
   iteration now asks by default for the strong Wolfe conditions, and the default of
   `sufficient_descent` is `0.1` instead of `0.4`, as in the experiments of Lucambio Pérez and
   Prudente (2018). Runs with these rules change. `search_condition = :standard` restores the former
-  runs bit for bit, with the former default `0.4`. Runs with the other rules are unchanged.
+  scheme, with the former default `0.4`, and the other rules are not affected (for the weights of
+  the steepest descent direction, which every rule uses, see Fixed).
 - `SteepestDescent` and `ConjugateGradient` with `m ≥ 7` objectives: the weights of the steepest
   descent direction come from Wolfe's minimum-norm-point algorithm (Wolfe, 1976), written in Julia
   in the element type of `x0`, instead of a quadratic program solved by HiGHS. Results with
@@ -152,11 +153,13 @@
   weights of the steepest descent direction, for gradients of very different norms or two faces of
   the simplex with nearly equal values. The weights are now accepted when every slope satisfies
   `∇fᵢᵀv ≤ -‖v‖²` up to `max(1e-6, √eps)·‖v‖²` and a rounding term; otherwise Wolfe's
-  minimum-norm-point algorithm computes them. That includes some correct weights near a Pareto
-  critical point, where rounding hides the slopes. For `m = 2`, the second weight is no longer
-  computed as one minus the first, so results may change at the rounding level; for `3 ≤ m ≤ 6`,
-  accepted weights are unchanged bit for bit. Gradients whose squares overflow no longer give
-  `NaN` weights or an `ArgumentError`.
+  minimum-norm-point algorithm is run, and of the two sets of weights the one that gives the
+  shorter `JFᵀγ` is kept. The test rejects some correct weights near a Pareto critical point,
+  where rounding hides the slopes. As for `m ≥ 7`, the solver stops with `:subproblem_failure`
+  if that algorithm finds no solution within its limit of major cycles. For `m = 2`, the second
+  weight is no longer computed as one minus the first, so results may change at the rounding
+  level; for `3 ≤ m ≤ 6`, accepted weights are unchanged bit for bit. Gradients whose squares
+  overflow no longer give `NaN` weights or an `ArgumentError`.
 - An exception thrown inside HiGHS (CondG subproblem, `stationarity_norm = :max`) or Ipopt
   (ProxGrad and PDFPM subproblems) stops the solver with `:subproblem_failure` and a message
   with `"HiGHS: exception "` or `"Ipopt: exception "`, the type of the exception and the first
